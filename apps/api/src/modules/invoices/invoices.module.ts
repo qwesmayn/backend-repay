@@ -1,11 +1,15 @@
 import { Module } from '@nestjs/common';
-import { MerchantsModule } from '../merchants/merchants.module.js';
+import { PoolModule } from '../pool/pool.module.js';
+import { ProjectsModule } from '../projects/projects.module.js';
+import { RatesModule } from '../rates/rates.module.js';
 import { WebhooksModule } from '../webhooks/webhooks.module.js';
 
 /**
- * Invoices (Payments) — инвойсы, платёжные ссылки, вычисление deposit-адресов (CREATE2),
- * статусы pending → confirming → paid | underpaid | overpaid → settled | expired | paid_late.
- * Таблицы: invoices, invoice_deposits, sweeps, payment_links, refunds.
+ * Invoices — счета, платёжные ссылки, котировки, статусы; API v1 и checkout.
+ *
+ * Статусы: pending → awaiting_payment → confirming → paid | underpaid | overpaid;
+ * expired → paid_late; canceled; confirming → on_hold → paid | rejected.
+ * Таблицы: invoices, invoice_quotes, payment_links.
  */
-@Module({ imports: [MerchantsModule, WebhooksModule] })
+@Module({ imports: [ProjectsModule, PoolModule, RatesModule, WebhooksModule] })
 export class InvoicesModule {}
