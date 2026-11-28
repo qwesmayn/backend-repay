@@ -3,6 +3,7 @@ import {
   type AnyPgColumn,
   check,
   index,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -12,10 +13,11 @@ import {
 import { createdAt, id } from '../../../database/columns.js';
 import { providers } from './providers.js';
 
-/** master — торговля и выводы; sub — только приём депозитов и перевод на мастера. */
+/** Зашифрованные по отдельности apiKey и apiSecret (формат CredentialsCipher). Других полей нет. */
+export type CredentialsEnc = { apiKey: string; apiSecret: string };
+
 export const providerAccountKind = pgEnum('provider_account_kind', ['master', 'sub']);
 
-/** frozen — заморожен биржей: не выдаём адреса, не выводим. */
 export const providerAccountStatus = pgEnum('provider_account_status', [
   'active',
   'disabled',
@@ -37,7 +39,7 @@ export const providerAccounts = pgTable(
     externalId: text('external_id').notNull(),
     label: text('label').notNull(),
     // API-ключи биржи, envelope encryption (ключ шифрования — вне БД).
-    credentialsEnc: text('credentials_enc'),
+    credentialsEnc: jsonb('credentials_enc').$type<CredentialsEnc>(),
     status: providerAccountStatus('status').notNull().default('active'),
     createdAt: createdAt(),
   },
@@ -46,6 +48,10 @@ export const providerAccounts = pgTable(
     check(
       'provider_accounts_parent_by_kind',
       sql`(${t.kind} = 'master' and ${t.parentId} is null) or (${t.kind} = 'sub' and ${t.parentId} is not null)`,
+    ),
+    check(
+      'provider_accounts_credentials_shape',
+      sql`${t.credentialsEnc} is null or (jsonb_typeof(${t.credentialsEnc}) = 'object' and ${t.credentialsEnc} ?& array['apiKey', 'apiSecret'] and ${t.credentialsEnc} - 'apiKey' - 'apiSecret' = '{}'::jsonb)`,
     ),
     index('provider_accounts_parent_id_idx').on(t.parentId),
   ],

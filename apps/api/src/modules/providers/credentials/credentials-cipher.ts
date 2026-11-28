@@ -1,16 +1,18 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { z } from 'zod';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import credentialsConfig from '../../../config/credentials.config.js';
+import type { CredentialsEnc } from '../schema/provider-accounts.js';
 import { type Credentials, credentialsSchema } from './credentials.js';
 
 const VERSION = 'v1';
 const ALGORITHM = 'aes-256-gcm';
 
 /**
- * Envelope encryption для provider_accounts.credentials_enc.
- * На каждую запись — свой DEK (AES-256-GCM), DEK шифруется KEK из конфигурации.
- * Формат: v1.<wrappedDek>.<iv>.<tag>.<ciphertext> (всё base64url, у wrappedDek внутри iv.tag.ct).
+ * Envelope encryption для provider_accounts.credentials_enc (jsonb {apiKey, apiSecret}).
+ * Каждое значение шифруется отдельно: свой DEK (AES-256-GCM), DEK шифруется KEK из конфигурации.
+ * Формат значения: v1.<wrappedDek>.<iv:tag:ct> (base64url).
  */
 @Injectable()
 export class CredentialsCipher {
@@ -19,23 +21,38 @@ export class CredentialsCipher {
     private readonly config: ConfigType<typeof credentialsConfig>,
   ) {}
 
-  encrypt(credentials: Credentials): string {
-    const plain = credentialsSchema.parse(credentials);
+  encrypt(credentials: Credentials): CredentialsEnc {
+    const { apiKey, apiSecret } = credentialsSchema.parse(credentials);
+    return { apiKey: this.encryptValue(apiKey), apiSecret: this.encryptValue(apiSecret) };
+  }
+
+  decrypt(enc: CredentialsEnc): Credentials {
+    // strict: в jsonb не должно быть ничего, кроме двух полей.
+    const { apiKey, apiSecret } = z
+      .object({ apiKey: z.string(), apiSecret: z.string() })
+      .strict()
+      .parse(enc);
+    return credentialsSchema.parse({
+      apiKey: this.decryptValue(apiKey),
+      apiSecret: this.decryptValue(apiSecret),
+    });
+  }
+
+  private encryptValue(value: string): string {
     const dek = randomBytes(32);
     const wrapped = this.seal(this.kek(), dek);
-    const body = this.seal(dek, Buffer.from(JSON.stringify(plain), 'utf8'));
+    const body = this.seal(dek, Buffer.from(value, 'utf8'));
     return [VERSION, wrapped, body].join('.');
   }
 
-  decrypt(payload: string): Credentials {
+  private decryptValue(payload: string): string {
     const [version, ...rest] = payload.split('.');
     if (version !== VERSION || rest.length !== 2) {
       throw new Error('Unsupported credentials format');
     }
     const [wrapped, body] = rest as [string, string];
     const dek = this.open(this.kek(), wrapped);
-    const json = this.open(dek, body).toString('utf8');
-    return credentialsSchema.parse(JSON.parse(json));
+    return this.open(dek, body).toString('utf8');
   }
 
   private kek(): Buffer {
