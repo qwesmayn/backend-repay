@@ -71,7 +71,7 @@ export class DatabaseStartupCheck implements OnApplicationBootstrap {
     {
       provide: DB,
       inject: [PG_POOL],
-      useFactory: (pool: pg.Pool): Database => drizzle({ client: pool, schema }),
+      useFactory: (pool: pg.Pool): Database => drizzle({ client: pool, casing: 'snake_case', logger:true, schema }),
     },
     PoolShutdown,
     DatabaseStartupCheck,
