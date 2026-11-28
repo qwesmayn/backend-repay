@@ -1,7 +1,7 @@
 # Repay
 
 Non-custodial платёжная система для онлайн-бизнеса: разовые платежи и подписки в USDT/USDC (Arbitrum, Base, Polygon).
-План MVP: [docs/MVP_PLAN.md](docs/MVP_PLAN.md).
+План MVP: [docs/MVP_PLAN.md](docs/MVP_PLAN.md). Альтернативный кастодиальный план: [docs/CUSTODIAL_PLAN.md](docs/CUSTODIAL_PLAN.md).
 
 ## Структура
 

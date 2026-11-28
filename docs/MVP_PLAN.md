@@ -1,12 +1,14 @@
-# Repay — план MVP non-custodial платёжной системы для бизнеса (4 недели)
+# Repay — план MVP non-custodial платёжной системы для бизнеса (~6 недель)
 
-> **Продукт:** платёжная система для онлайн-бизнеса (сайты, SaaS, Telegram-боты), которая принимает USDT/USDC.
+> **Продукт:** платёжная система для онлайн-бизнеса (сайты, SaaS, Telegram-боты), которая принимает USDT/USDC и нативные монеты сетей.
 > Два модуля на общей платформе:
 > 1. **Payments** — разовые платежи (инвойсы, платёжные ссылки, hosted checkout). Это ядро: разовые платежи нужны всем мерчантам.
 > 2. **Subscriptions** — рекуррентные автосписания. Отличает нас от конкурентов.
 >
 > **Модель:** non-custodial. Средства идут покупатель → смарт-контракт с неизменяемой логикой → мерчант. Комиссия платформы удерживается в контракте. Платформа не может перенаправить средства.
-> **Сети:** Arbitrum, Polygon, Base. **Токены:** USDT / USDC. **Стек:** TypeScript (ESM), NestJS, PostgreSQL, Redis, Next.js, Hardhat 3, Solidity, Viem / Wagmi, Vitest.
+> **Сети и монеты MVP** (подробно в [0.5](#05-сети-и-монеты-mvp)): EVM — Arbitrum, Polygon, Base, Ethereum, BNB Chain, Avalanche; TRON. Стейблкоины USDT / USDC + нативные ETH, BNB, AVAX, POL, TRX.
+> **Сроки:** исходный план на 4 недели + ~2 недели на расширенный список сетей (котировки для волатильных монет, комиссия с нативки в контракте, порт форвардера на TRON). Недели 5–6 — раздел [2.5](#25-расширение-сетей-недели-56).
+> **Стек:** TypeScript (ESM), NestJS, PostgreSQL, Redis, Next.js, Hardhat 3, Solidity, Viem / Wagmi, Vitest.
 >
 > Отмечайте пункты: `- [ ]` → `- [x]`.
 
@@ -40,7 +42,7 @@
 Для каждого инвойса генерируется **уникальный адрес** (CREATE2-клон контракта-форвардера). У этого адреса есть три свойства:
 - Его код позволяет отправить средства **только** на `payee` мерчанта (минус комиссия → treasury). Payee и комиссия «зашиты» в сам адрес через salt, поэтому подменить их нельзя.
 - Покупатель делает **обычный перевод USDT/USDC**: с Binance, Bybit, OKX, из Trust Wallet, откуда угодно. Approve и вызов контракта не нужны. Это критично для конверсии в СНГ.
-- Адрес **одинаковый во всех трёх сетях** (одна фабрика по одному адресу). Если покупатель отправит не в ту сеть из поддерживаемых, платёж всё равно дойдёт.
+- Адрес **одинаковый во всех EVM-сетях** (одна фабрика по одному адресу). Если покупатель отправит не в ту сеть из поддерживаемых EVM, платёж всё равно дойдёт. В TRON у инвойса свой адрес (другой формат, своя фабрика).
 
 Подписки требуют on-chain согласия подписчика (approve + `subscribe`), поэтому они работают только через подключённый кошелёк.
 
@@ -49,17 +51,36 @@
 - Контракты **не позволяют** owner'у двигать средства пользователей или мерчантов. Owner может только: пауза, комиссия для **новых** инвойсов и подписок (с жёстким потолком), treasury, whitelist токенов.
 - Операции `sweep` и `charge` permissionless. Если ключ keeper'а утечёт, теряется только газ.
 - Источник правды — блокчейн. Статусы в БД выводятся из on-chain данных.
-- Суммы инвойсов в USD, USDT и USDC принимаются как 1:1. Котировки и курсовой риск не нужны.
+- Суммы инвойсов в USD. USDT и USDC принимаются как 1:1. Для нативных монет (ETH, BNB, AVAX, POL, TRX) сумма считается по курсу, зафиксированному на 15–20 минут после выбора монеты; курсовой риск после оплаты несёт мерчант (монета приходит ему как есть).
 - Owner — Safe multisig.
 
 ### 0.4 Вне скоупа MVP
-- Фиатный on/off-ramp, свопы, волатильные монеты (ETH, BTC) как средство оплаты
-- TRON / Solana / TON (см. риски)
+- Фиатный on/off-ramp, свопы, автоконвертация в стейблкоин
+- Solana, TON — после MVP (см. 7.1); BTC/LTC/DOGE/XMR и прочие монеты через биржи — отложено (см. 7.2)
+- Подписки в TRON и Ethereum, подписки в нативных монетах
 - Gasless-подписка через подписи (v1.1)
 - Календарные месяцы для подписок (в MVP «месяц» = 30 дней)
 - Плагины CMS (WooCommerce, Tilda) — v1.1
 - Upgradeable-прокси, собственный токен
 - Автоматические возвраты из контракта: возврат делает мерчант из своего кошелька, дашборд помогает собрать транзакцию
+
+### 0.5 Сети и монеты MVP
+
+| Сеть | USDC | USDT | Нативная | Подписки | Мин. инвойс* |
+|---|---|---|---|---|---|
+| Arbitrum | ✅ Circle | ✅ (USDT0) | ETH | ✅ | $1 |
+| Polygon | ✅ Circle | ✅ (сверить статус у Tether) | POL | ✅ | $1 |
+| Base | ✅ Circle | ❌ Tether не выпускает | ETH | ✅ | $1 |
+| BNB Chain | ✅ Binance-Peg, 18 decimals | ✅ Binance-Peg, 18 decimals | BNB | ✅ | $1 |
+| Avalanche C-Chain | ✅ Circle | ✅ Tether | AVAX | ✅ | $1 |
+| Ethereum | ✅ Circle | ✅ Tether | ETH | ❌ газ на `charge` дорогой | ~$20 |
+| TRON | ❌ Circle прекратил выпуск | ✅ Tether (TRC20) | TRX | ❌ после MVP | ~$10 |
+
+\* Ориентир: sweep (деплой клона + 2 перевода) должен окупаться комиссией. На Ethereum это $0.5–5 в зависимости от газа, в TRON — energy на 2 перевода USDT. Точные пороги — по замерам в тестнете; checkout не показывает сеть, если сумма инвойса ниже её порога.
+
+- Правило «только официальные токены эмитента» ослаблено для BNB Chain: там USDT/USDC выпускает Binance (Binance-Peg). Принятый риск, описать на странице Security.
+- Мостовые токены (USDC.e и т.п.) не принимаются: при ошибочной отправке уходят мерчанту без комиссии, инвойс не засчитывается.
+- Payout-адресов у мерчанта два: **EVM** (один на все 6 EVM-сетей) и **TRON** (формат `T…`). TRON-адрес нельзя молча выводить из EVM-адреса: Safe и другие контракт-кошельки в TRON не существуют, а MetaMask не поддерживает TRON. Без TRON-адреса сеть TRON в checkout проекта не показывается.
 
 ---
 
@@ -90,9 +111,10 @@
 
 | Компонент | Ответственность |
 |---|---|
-| **DepositFactory / DepositForwarder** | CREATE2-клон на каждый инвойс; `sweep` разносит баланс между payee и treasury. Одинаковый адрес во всех сетях. |
+| **DepositFactory / DepositForwarder** | CREATE2-клон на каждый инвойс; `sweep` разносит баланс между payee и treasury (в том числе нативную монету). Одинаковый адрес во всех EVM-сетях; в TRON — порт на TVM со своим адресом. |
+| **Quotes** | Курсы нативных монет к USD (основной источник + резервный), фиксация курса на инвойс. |
 | **RepaySubscriptions** | Условия подписок, контроль сроков, pull-списания через allowance. |
-| **API** (`apps/api`) | Мерчанты (SIWE), API-ключи, инвойсы, платёжные ссылки, продукты/цены, checkout-сессии, вебхуки. |
+| **API** (`apps/api`) | Мерчанты (email + пароль, Google, Telegram), API-ключи, инвойсы, платёжные ссылки, продукты/цены, checkout-сессии, вебхуки. |
 | **Payment Detector** | Раз в 5–10 с читает `balanceOf` deposit-адресов активных инвойсов (multicall) с учётом подтверждений; обновляет статусы. |
 | **Sweeper** | Для оплаченных инвойсов вызывает `sweep`: деплой клона при необходимости + перевод. Повторы, отслеживание газа. |
 | **Indexer** | `getLogs` по `Swept`, `SubscriptionCreated`, `Charged`, `Cancelled`; курсор, подтверждения, reorg. Финальная сверка. |
@@ -105,7 +127,7 @@
 
 1. Мерчант вызывает `POST /v1/invoices {amount: "25.00", orderId, successUrl, expiresIn: 3600, metadata}`.
 2. API вычисляет `invoiceKey = keccak256(uuid)` и deposit-адрес = `factory.addressOf(payee, feeBps, invoiceKey)` (off-chain через viem `getContractAddress` CREATE2), затем возвращает `{id, url, address, amount, networks}`.
-3. Покупатель открывает checkout, выбирает сеть и токен, видит адрес + QR + точную сумму + таймер. Варианты оплаты:
+3. Покупатель открывает checkout, выбирает сеть и монету, видит адрес + QR + точную сумму + таймер. Для нативной монеты (ETH, BNB, AVAX, POL, TRX) сервер фиксирует курс на 15–20 минут и показывает сумму в монете; по истечении — пересчёт. Варианты оплаты:
    - перевод с биржи или любого кошелька;
    - «Подключить кошелёк» → одна транзакция `token.transfer(address, amount)` через wagmi.
 4. Detector видит баланс ≥ суммы с N подтверждениями. Статус становится `paid` (или `underpaid` / `overpaid`), мерчанту уходит вебхук.
@@ -126,15 +148,20 @@
 ### 1.4 Схема БД (минимум)
 
 **Общее**
-- [ ] `merchants` (id, wallet_address, name, email, fee_bps, created_at)
-- [ ] `payout_addresses` (merchant_id, address) — один EVM-адрес на все сети, при желании свой на каждую
-- [ ] `api_keys` (merchant_id, prefix, sha256_hash, mode test/live, last_used_at, revoked_at)
+- [ ] `users` (id, email nullable — вход только через Telegram, password_hash nullable, email_verified_at, created_at)
+- [ ] `oauth_accounts` (user_id, provider google/telegram, provider_user_id, email, username) — UNIQUE (provider, provider_user_id)
+- [ ] `merchants` (id, user_id, name, email, fee_bps, created_at) — один пользователь = один мерчант
+- [ ] `payout_addresses` (merchant_id, family `evm`/`tron`, address) — UNIQUE (merchant_id, family). **Один EVM-адрес на все EVM-сети**: payee входит в salt, разные payee по сетям сломали бы одинаковый deposit-адрес (0.2). TRON — отдельный адрес (0.5)
+- [ ] `payout_address_changes` (merchant_id, family, old_address, new_address, status, code_hash, cancel_token_hash, activates_at) — смена с подтверждением и задержкой 24 ч
+- [ ] `api_keys` (merchant_id, name, prefix, sha256_hash, mode test/live, last_used_at, revoked_at)
+- Сессии, токены подтверждения email / сброса пароля, OAuth state — в Redis с TTL
 - [ ] `webhook_endpoints`, `webhook_events` (id, type, payload), `webhook_deliveries` (event_id, attempt, status, next_retry_at)
 - [ ] `chain_events` (chain_id, block_number, block_hash, tx_hash, log_index, name, args jsonb) — UNIQUE (chain_id, tx_hash, log_index)
 - [ ] `indexer_cursors` (chain_id, contract, last_block)
 
 **Payments**
-- [ ] `invoices` (id, merchant_id, order_id, amount_usd, invoice_key, deposit_address, payee, fee_bps, status, expires_at, success_url, metadata) — UNIQUE (merchant_id, order_id)
+- [ ] `invoices` (id, merchant_id, order_id, amount_usd, invoice_key, deposit_address (EVM), tron_deposit_address, payee, tron_payee, fee_bps, status, expires_at, success_url, metadata) — UNIQUE (merchant_id, order_id)
+- [ ] `invoice_quotes` (invoice_id, chain_id, asset, rate_usd, amount_asset, source, expires_at) — фиксированный курс для нативных монет; активна одна котировка на инвойс
 - [ ] `invoice_deposits` (invoice_id, chain_id, token, amount, detected_at, confirmed_at)
 - [ ] `sweeps` (invoice_id, chain_id, token, amount, fee, tx_hash, status)
 - [ ] `payment_links` (merchant_id, slug, amount_usd или «свободная сумма», title, active)
@@ -147,7 +174,21 @@
 - [ ] `charges` (subscription_id, charge_index, amount, fee, tx_hash) — UNIQUE (subscription_id, charge_index)
 - [ ] `charge_attempts` (subscription_id, attempted_at, result, error)
 
-### 1.5 Публичное API v1
+### 1.5 API
+
+Детали: [`docs/superpowers/specs/2026-11-24-merchant-auth-api-design.md`](superpowers/specs/2026-11-24-merchant-auth-api-design.md).
+
+**Дашборд** (cookie-сессия + CSRF)
+- [ ] Auth: `POST /auth/register`, `/auth/login`, `/auth/logout`, `/auth/verify-email`, `/auth/password/forgot`, `/auth/password/reset`
+- [ ] Google (OAuth 2.0): `GET /auth/google`, `GET /auth/google/callback` (state + PKCE)
+- [ ] Telegram (Login Widget, проверка HMAC от бота): `POST /auth/telegram`
+- [ ] Аккаунт: `GET/PATCH /dashboard/me`, `PUT /dashboard/me/email` (добавить email после входа через Telegram), `PUT /dashboard/me/password`, `DELETE /dashboard/me/providers/:provider`
+- [ ] API-ключи: `GET/POST /dashboard/api-keys`, `DELETE /dashboard/api-keys/:id` (ключ показывается один раз)
+- [ ] Payout-адреса (EVM и TRON): `GET /dashboard/payout-addresses`, `PUT /dashboard/payout-addresses/:family`, `POST .../confirm` (код из письма), `DELETE .../pending`, `POST /payout-address/cancel` (ссылка из письма)
+- [ ] Live-ключи и payout-адрес — только с подтверждённым email (403 `email_required`)
+
+**Публичное API v1** (`Authorization: Bearer sk_live_…/sk_test_…`)
+- [ ] Без EVM payout-адреса создание инвойсов, ссылок и checkout-сессий → 409 `payout_address_required`
 - [ ] `POST /v1/invoices`, `GET /v1/invoices/:id`, `GET /v1/invoices?orderId=`
 - [ ] `POST /v1/payment-links`, `GET /v1/payment-links`
 - [ ] `POST /v1/checkout-sessions`, `GET /v1/checkout-sessions/:id`
@@ -212,6 +253,7 @@ apps/api/src/
 **День 2. DepositFactory + DepositForwarder**
 - [ ] Hardhat 3 + viem + OpenZeppelin (`Clones`, `SafeERC20`)
 - [ ] `addressOf`, `sweep` (permissionless), `flush`, `flushNative`, whitelist fee-токенов, пауза
+- [ ] **Комиссия с нативной монеты** в `flushNative` (ETH, BNB, AVAX, POL — способ оплаты в MVP): `amount − fee` → payee, `fee` → treasury; payee, отклоняющий нативку, не блокирует средства навсегда. Сделать до аудита — контракт не обновляемый
 - [ ] Payee и feeBps «зашиты» в salt
 
 **День 3. RepaySubscriptions**
@@ -226,7 +268,7 @@ apps/api/src/
 
 **День 6. Деплой в тестнеты**
 - [ ] Детерминированный CREATE2-деплой (Ignition), **одинаковые аргументы конструктора во всех сетях**: начальный owner = деплойер, treasury задаётся потом
-- [ ] Деплой в Base Sepolia, Arbitrum Sepolia, Polygon Amoy; проверить, что адрес фабрики одинаковый
+- [ ] Деплой в Base Sepolia, Arbitrum Sepolia, Polygon Amoy, Ethereum Sepolia, BNB Chain testnet, Avalanche Fuji; проверить, что адрес фабрики одинаковый
 - [ ] Верификация на эксплорерах, тестовые USDC/USDT (faucet или mock), whitelist
 
 **День 7. Shared и буфер**
@@ -242,18 +284,20 @@ apps/api/src/
 
 **День 1. Данные, auth, ключи**
 - [ ] ORM (Drizzle или Kysely), миграции по схеме из 1.4
-- [ ] SIWE-логин мерчанта (EIP-4361), сессии в Redis
+- [ ] Регистрация и вход по email + паролю (argon2id), подтверждение email, сброс пароля, сессии в Redis
+- [ ] Вход через Google (OAuth 2.0, привязка к аккаунту только по подтверждённому email) и Telegram (Login Widget, бот + `/setdomain`)
 - [ ] API-ключи: только sha256-хэш, guard, разделение test/live
-- [ ] Payout-адрес мерчанта, rate limit, Idempotency-Key, Swagger
+- [ ] Payout-адреса мерчанта EVM и TRON (смена: код из письма + 24 ч), rate limit, Idempotency-Key, Swagger
 
 **День 2. Инвойсы и платёжные ссылки**
 - [ ] `POST /v1/invoices`: генерация `invoiceKey`, вычисление deposit-адреса, срок жизни
 - [ ] Платёжные ссылки: `/l/[slug]` создаёт инвойс на каждого посетителя
 - [ ] UNIQUE `(merchant_id, order_id)` против дублей инвойсов
+- [ ] Котировки нативных монет: основной + резервный источник курса, фиксация на 15–20 мин (`invoice_quotes`), пересчёт по истечении, расхождение источников > X% → монета временно скрывается в checkout
 
 **День 3. Payment Detector**
 - [ ] Отдельный entrypoint `worker:detector`
-- [ ] Multicall `balanceOf` (USDT + USDC × 3 сети) по активным инвойсам на блоке `latest − N`
+- [ ] Multicall `balanceOf` (USDT + USDC) и `getEthBalance` (нативка) × 6 EVM-сетей по активным инвойсам на блоке `latest − N`; для нативки сравнение с суммой из `invoice_quotes`
 - [ ] Статусы: `confirming` → `paid` / `underpaid` / `overpaid`; допуск на недоплату настраивается (по умолчанию 0)
 - [ ] Недоплата: покупатель может доплатить на тот же адрес до истечения срока
 - [ ] После истечения — опрос раз в час ещё 30 дней (`paid_late`)
@@ -297,7 +341,7 @@ apps/api/src/
 - [ ] Показ allowance и кнопка «отозвать approve»
 
 **День 4. Дашборд мерчанта**
-- [ ] Онбординг: SIWE → payout-адрес → API-ключ → тестовый инвойс за 5 минут
+- [ ] Онбординг: регистрация (email, Google или Telegram) → подтверждение email → payout-адрес → API-ключ → тестовый инвойс за 5 минут
 - [ ] Инвойсы и платежи: фильтры, статусы, ссылки на эксплорер, экспорт в CSV
 - [ ] Платёжные ссылки: создание, QR, отключение
 - [ ] Продукты, цены, подписки
@@ -338,9 +382,9 @@ apps/api/src/
 
 **День 4. Мейннет (guarded launch)**
 - [ ] Safe multisig 2/3 (аппаратные кошельки) в каждой сети
-- [ ] CREATE2-деплой Base → Arbitrum → Polygon; **проверить, что адрес фабрики одинаковый**; верификация
+- [ ] CREATE2-деплой Base → Arbitrum → Polygon → BNB Chain → Avalanche → Ethereum; **проверить, что адрес фабрики одинаковый**; верификация
 - [ ] `setTreasury`, `setFee`, whitelist токенов, `setMaxAmount` для подписок (~$500) → `transferOwnership` на Safe → `acceptOwnership`
-- [ ] Адреса USDC/USDT взяты из официальных источников Circle/Tether (USDT — только там, где он официально выпущен)
+- [ ] Адреса USDC/USDT взяты из официальных источников Circle/Tether (USDT — только там, где он официально выпущен); исключение — Binance-Peg в BNB Chain (0.5), адреса с официальных страниц Binance
 - [ ] Dogfooding: оплатить свой инвойс на $1 с биржи и из кошелька в каждой сети, оформить и отменить подписку
 
 **Дни 5–7. Первые клиенты и публичный запуск**
@@ -349,7 +393,29 @@ apps/api/src/
 - [ ] Ежедневно: конверсия checkout, доля `underpaid`, ошибки sweep/charge, обратная связь
 - [ ] Страница статуса
 
-**Результат недели:** мейннет в 3 сетях, 3–5 мерчантов на live, воронка до 20 запущена.
+**Результат недели:** мейннет в 6 EVM-сетях (стейблкоины + нативные монеты), 3–5 мерчантов на live, воронка до 20 запущена. TRON — недели 5–6.
+
+---
+
+### 2.5 Расширение сетей (недели 5–6)
+
+Нативные монеты и дополнительные EVM-сети встроены в недели 1–4 (тот же контракт). Здесь — то, что требует отдельной работы.
+
+**Неделя 5. TRON: контракт**
+- [ ] Порт `DepositFactory` / `DepositForwarder` на TVM (TronBox или Hardhat + tron-плагин): CREATE2 с префиксом `0x41`, off-chain вычисление адреса + тест на совпадение с `addressOf`
+- [ ] Особенности TRON: USDT-TRC20 без стандартного return value (`SafeERC20`), energy и bandwidth вместо газа, `feeLimit` на транзакцию
+- [ ] Тесты (те же сценарии, что 3.2.3), деплой в Nile/Shasta testnet, отдельное ревью аудитором
+- [ ] Энергия для sweep: аренда energy или стейкинг TRX; порог «пыли» и мин. сумма инвойса для TRON по замерам
+
+**Неделя 6. TRON: бэкенд, checkout, запуск**
+- [ ] `chain`-модуль: клиент TronWeb/TronGrid (+ резервный провайдер), очередь `tx-tron` с concurrency = 1
+- [ ] Detector: `balanceOf` USDT-TRC20 и баланс TRX по активным инвойсам (батчами, у TRON нет multicall в привычном виде — проверить), подтверждения ~19 блоков (solidified)
+- [ ] Sweeper и Indexer для TRON (`Swept`)
+- [ ] TRON payout-адрес мерчанта (формат `T…`, валидация base58check), инвойс получает `tron_deposit_address`
+- [ ] Checkout: TRX и USDT-TRC20, адрес + QR, подключение TronLink / WalletConnect
+- [ ] Мейннет-деплой, Safe-аналог для owner в TRON (мультиподпись через permissions аккаунта), dogfooding с Binance/Bybit/OKX (вывод TRC20)
+
+**Результат:** TRON на live, полный список сетей MVP (0.5) работает.
 
 ---
 
@@ -667,7 +733,7 @@ contract RepaySubscriptions is Ownable2Step, Pausable, ReentrancyGuard {
 - [ ] Slither, Aderyn: 0 high / 0 medium
 - [ ] Внешнее ревью обоих контрактов, находки закрыты или задокументированы
 - [ ] В мейннет деплоится ровно тот коммит, который проверял аудитор (git-тег)
-- [ ] Адрес `DepositFactory` **одинаковый** во всех 3 сетях
+- [ ] Адрес `DepositFactory` **одинаковый** во всех 6 EVM-сетях; TRON-фабрика проверена отдельно (off-chain адрес == `addressOf`)
 - [ ] Адреса токенов сверены с официальными источниками Circle/Tether
 - [ ] Safe multisig 2/3 в каждой сети, ownership передан и принят
 - [ ] Guarded launch: `maxAmount` для подписок ≈ $500; лимит на инвойс в API ≈ $1000
@@ -689,15 +755,17 @@ contract RepaySubscriptions is Ownable2Step, Pausable, ReentrancyGuard {
 - [ ] Кошельки sweeper/keeper отдельные на каждую сеть, с малым балансом, алерт на низкий газ, nonce manager
 - [ ] Вебхуки: HMAC, защита от replay, ретраи, тест на недоступный endpoint
 - [ ] API-ключи хранятся только как хэши, rate limit, CORS, helmet, валидация
-- [ ] SIWE: nonce, domain, срок
-- [ ] Смена payout-адреса мерчанта — самая ценная цель для атаки (все новые инвойсы уйдут атакующему): подтверждение подписью текущего кошелька (SIWE) + письмо мерчанту + задержка 24 ч перед применением, в течение которой смену можно отменить
+- [ ] Auth: argon2id, rate limit на вход/регистрацию/сброс, одинаковая ошибка для «нет юзера» и «неверный пароль», ротация сессии при входе, отзыв всех сессий при сбросе пароля, httpOnly + Secure cookie, CSRF
+- [ ] Google: state + PKCE, автопривязка к существующему аккаунту только при подтверждённом у Google email
+- [ ] Telegram: проверка HMAC-SHA256 (ключ = SHA256(bot_token)) за константное время, `auth_date` не старше 10 минут, по email не привязываем (Telegram его не даёт); токен бота только в env
+- [ ] Смена payout-адреса мерчанта — самая ценная цель для атаки (все новые инвойсы уйдут атакующему): код из письма + задержка 24 ч перед применением + письмо со ссылкой отмены. Взлом почты = захват адреса, поэтому 2FA (TOTP) — первый пункт v1.1
 - [ ] Checkout показывает только адрес, посчитанный из `addressOf`; перед показом сервер сверяет адрес в базе с пересчитанным (защита от подмены записи в БД)
 - [ ] Санкционный скрининг адресов плательщика и payee (бесплатный Chainalysis sanctions API/oracle)
 - [ ] Бэкапы Postgres + проверенное восстановление
 - [ ] Резервный RPC (fallback transport в viem)
 
 ### 4.5 Фронтенд
-- [ ] Оплата проверена с Binance, Bybit, OKX (вывод в Arbitrum/Polygon/Base) и из MetaMask, Rabby, Trust, Coinbase Wallet, в том числе на мобильных
+- [ ] Оплата проверена с Binance, Bybit, OKX (вывод во все сети из 0.5, включая BEP20 и TRC20; TronLink для TRON) и из MetaMask, Rabby, Trust, Coinbase Wallet, в том числе на мобильных
 - [ ] Чёткие предупреждения о сети и сумме, копирование адреса и суммы одним кликом
 - [ ] Подписка: перед подписанием видны payee, сумма, период, лимит approve
 - [ ] Портал отмены и отзыв approve работают
@@ -780,9 +848,9 @@ contract RepaySubscriptions is Ownable2Step, Pausable, ReentrancyGuard {
 | **Инфраструктура (3 мес.)** | VPS Hetzner (app + db) | $90 |
 | | RPC-провайдер (запас на платный тариф; detector активно читает сеть) | $150 |
 | | Домен, почта | $30 |
-| | Газ: деплой 2 контрактов в 3 сети, sweep/keeper на 3 месяца, Safe | $100 |
+| | Газ: деплой контрактов в 6 EVM-сетей + TRON, sweep/keeper на 3 месяца, Safe, energy в TRON | $100 → **пересчитать** (Ethereum и TRON заметно дороже L2) |
 | | Мониторинг, Sentry, Cloudflare | $0 (free tier) |
-| **Безопасность** | Ревью контрактов независимым аудитором (~300 SLOC) | $700 |
+| **Безопасность** | Ревью контрактов независимым аудитором (~300 SLOC + комиссия с нативки + TRON-порт) | $700 → **пересчитать** после запроса цены |
 | | Аппаратный кошелёк для multisig (если нет) | $80 |
 | **Юридическое** | Шаблоны ToS и Privacy | $50 |
 | **Маркетинг** | См. 5.6 | $750 |
@@ -798,20 +866,66 @@ contract RepaySubscriptions is Ownable2Step, Pausable, ReentrancyGuard {
 
 ### Риски
 - [ ] **Ошибки покупателей при переводе с биржи:** неверная сеть, сумма меньше из-за комиссии вывода. Митигация: крупные предупреждения, статус `underpaid` с доплатой, одинаковый адрес во всех поддерживаемых сетях.
-- [ ] **Платёж в неподдерживаемую сеть** (Ethereum, BSC). Средства можно восстановить: деплой фабрики с теми же параметрами по тому же адресу в этой сети. Задокументировать процедуру и хранить ключ деплойера.
+- [ ] **Платёж в неподдерживаемую EVM-сеть** (Optimism, Linea и т.п.). Средства можно восстановить: деплой фабрики с теми же параметрами по тому же адресу в этой сети. Задокументировать процедуру и хранить ключ деплойера.
 - [ ] **Газ и self-custody для подписок.** Подписчику нужен свой кошелёк и немного ETH/POL. Решение в v1.1: gasless.
-- [ ] **TRON в СНГ.** Значительная часть USDT в СНГ лежит в TRON. Отслеживать отказы; TRON — первый кандидат в v2 (там нужна другая модель deposit-адресов).
+- [ ] **Курс нативных монет.** Резкое движение цены в окне фиксации курса → недоплата/переплата; сбой источника курса → неверная сумма. Митигация: два источника, короткое окно, скрытие монеты при расхождении.
+- [ ] **Сроки.** Расширенный список сетей добавляет ~2 недели (TRON) и объём аудита. Если не успеваем — запуск EVM-сетей в неделю 4, TRON отдельным релизом.
 - [ ] **Пауза дольше GRACE** переводит подписки в expired.
 - [ ] **Регуляторика** РФ / EU (MiCA) / US.
 
 ### Бэклог v1.1 (по приоритету)
+- [ ] 2FA (TOTP) для входа и смены payout-адреса
+- [ ] Payout-адрес на каждую EVM-сеть (сознательно отказались в MVP: ломает одинаковый deposit-адрес во всех EVM-сетях)
 - [ ] Gasless-подписка для USDC: `subscribeWithPermit` (EIP-2612, permit в try/catch) + EIP-712 намерение, транзакцию отправляет keeper
 - [ ] Плагины WooCommerce / Tilda / Shopify-подобные
 - [ ] Batch-sweep и `chargeMany` для экономии газа
 - [ ] Upgrade/downgrade планов, trial-периоды
 - [ ] Уведомления подписчику перед списанием (email/TG)
-- [ ] TRON
-- [ ] Поддержка дополнительных EVM-сетей (Optimism, BSC)
+- [ ] Дополнительные сети и монеты — см. 7.1
+
+### 7.1 Расширение сетей и валют (после MVP)
+
+**Принцип:** принимаем только там, где можем сделать non-custodial через свои контракты — деньги идут покупатель → контракт → мерчант, комиссия удерживается контрактом. Остальные монеты — отдельным кастодиальным контуром через биржи (7.2), отложено.
+
+Дополнительные EVM-сети, нативные монеты и TRON перенесены в MVP (см. 0.5 и 2.5).
+
+**Следующий этап — оплата любой монетой с расчётом в USDT**
+- [ ] Покупатель платит любой монетой через swap-сервис (NEAR Intents, THORChain, SideShift и т.п.), выход — USDT на обычный EVM deposit-адрес инвойса; комиссия удерживается контрактом как обычно
+- [ ] Риски: средства у стороннего сервиса на время обмена, спред, возможные AML-заморозки у централизованных сервисов
+
+**Дополнительные EVM-сети по запросу** (Optimism, Linea и др.) — только деплой фабрики.
+
+**Solana и TON (по спросу мерчантов)**
+- [ ] Solana: программа (Rust/Anchor), токен-аккаунт на инвойс под управлением программы; SOL, USDT/USDC-SPL; Phantom и др.
+- [ ] TON: контракт на инвойс с детерминированным адресом; TON, USDT-jetton; TON Connect
+- [ ] Отдельный аудит на каждую сеть
+
+**Checkout:** единый список валют (как у кастодиальных шлюзов), на каждую — «подключить кошелёк» (где есть стандарт) или адрес + QR + точная сумма.
+
+### 7.2 Приём через биржи — кастодиальный контур (отложено)
+
+Полный кастодиальный вариант продукта расписан отдельным планом: [CUSTODIAL_PLAN.md](CUSTODIAL_PLAN.md).
+
+Для монет, где свой контракт невозможен или нецелесообразен: BTC, LTC, DOGE, XMR и другие. Деньги проходят через наши кошельки/аккаунты, при необходимости конвертируются и пересылаются мерчанту за вычетом комиссии.
+
+**Сначала решить (блокеры):**
+- [ ] Юрлицо и юрисдикция; нужна ли лицензия (CASP по MiCA / VASP / money transmitter) — приём и пересылка чужих средств
+- [ ] ToS и страница Security: «non-custodial для сетей из 0.5 и 7.1, кастодиальный транзит для остальных»
+
+**Известные риски схемы «депозиты напрямую на аккаунты бирж»:**
+- Аккаунт с потоком чужих платежей нарушает ToS бирж → заморозка блокирует деньги всех мерчантов разом
+- AML-заморозка «грязных» депозитов, которые нельзя отсеять до получения
+- Мало депозитных адресов → идентификация инвойса через memo/субаккаунты/уникальные суммы, хрупко
+- XMR крупные биржи делистнули; в EU по AMLR — запрет для лицензированных провайдеров с июля 2027
+- Все поступления — на KYC владельца аккаунта: налоги и вопросы регулятора
+
+**Рекомендуемая архитектура, когда дойдём:**
+- [ ] Приём на собственные HD-кошельки (адрес на каждый инвойс, без memo), не напрямую на биржу
+- [ ] AML-скрининг входящих платежей до пересылки; сомнительные — в карантин
+- [ ] Обмен только при необходимости: биржа по API или swap-сервис; на бирже средства лежат минуты
+- [ ] Автоматическая пересылка мерчанту минус комиссия; горячий кошелёк с минимальным балансом; ключи в отдельном сервисе подписи
+- [ ] Ledger «чьи деньги сейчас в пути» + ежедневная сверка с балансами кошельков и бирж
+- [ ] XMR — только через view-key-модель (подадреса из view key мерчанта, своя нода `monerod` + `monero-lws`, комиссия списывается отдельно) или не делать; решить отдельно
 
 ---
 
