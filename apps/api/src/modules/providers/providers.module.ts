@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { CredentialsCipher } from './credentials/credentials-cipher.js';
 import bybitConfig from '../../config/bybit.config.js';
+import credentialsConfig from '../../config/credentials.config.js';
+import { BybitAccountsService } from './bybit/bybit-accounts.service.js';
 import { BYBIT_CLIENT, createBybitClient } from './bybit/bybit.client.js';
 
 /**
@@ -13,14 +16,16 @@ import { BYBIT_CLIENT, createBybitClient } from './bybit/bybit.client.js';
  * Таблицы: providers, provider_accounts, provider_networks, provider_events.
  */
 @Module({
-  imports: [ConfigModule.forFeature(bybitConfig)],
+  imports: [ConfigModule.forFeature(bybitConfig), ConfigModule.forFeature(credentialsConfig)],
   providers: [
+    CredentialsCipher,
+    BybitAccountsService,
     {
       provide: BYBIT_CLIENT,
       inject: [bybitConfig.KEY],
       useFactory: createBybitClient,
     },
   ],
-  exports: [BYBIT_CLIENT],
+  exports: [BYBIT_CLIENT, CredentialsCipher, BybitAccountsService],
 })
 export class ProvidersModule {}

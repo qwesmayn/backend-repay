@@ -67,6 +67,16 @@ export const envSchema = z.object({
     .default('false')
     .transform((value) => value === 'true'),
 
+  // KEK для credentials_enc: 32 байта в base64. Пусто = шифрование недоступно.
+  CREDENTIALS_KEK: z
+    .string()
+    .optional()
+    .transform((value) => (value ? Buffer.from(value, 'base64') : undefined))
+    .refine(
+      (key) => key === undefined || key.length === 32,
+      'CREDENTIALS_KEK must be 32 bytes in base64',
+    ),
+
   WORKER_ROLES: z
     .string()
     .default('')
