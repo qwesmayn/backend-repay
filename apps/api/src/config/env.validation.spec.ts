@@ -41,7 +41,7 @@ describe('envSchema', () => {
   });
 
   it('rejects unknown worker role', () => {
-    const result = envSchema.safeParse({ ...base, WORKER_ROLES: 'keeper,miner' });
+    const result = envSchema.safeParse({ ...base, WORKER_ROLES: 'pool,miner' });
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]?.message).toContain('miner');
   });
@@ -49,7 +49,7 @@ describe('envSchema', () => {
 
 describe('parseWorkerRoles', () => {
   it('parses, trims and dedupes', () => {
-    expect(parseWorkerRoles(' keeper, sweeper ,keeper,')).toEqual(['keeper', 'sweeper']);
+    expect(parseWorkerRoles(' pool, deposit-watcher ,pool,')).toEqual(['pool', 'deposit-watcher']);
   });
 
   it('treats empty value as all roles', () => {

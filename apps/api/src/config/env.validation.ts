@@ -1,15 +1,18 @@
 import { z } from 'zod';
 
 export const WORKER_ROLES = [
-  'detector',
-  'sweeper',
-  'indexer',
-  'keeper',
+  'deposit-watcher',
+  'pool',
+  'transfers',
+  'payouts',
+  'exchange',
+  'rates',
+  'reconciliation',
   'webhooks',
 ] as const;
 export type WorkerRole = (typeof WORKER_ROLES)[number];
 
-/** "keeper, sweeper" → ['keeper', 'sweeper']; пусто → все роли. Бросает на неизвестной роли. */
+/** "pool, rates" → ['pool', 'rates']; пусто → все роли. Бросает на неизвестной роли. */
 export function parseWorkerRoles(raw: string | undefined): WorkerRole[] {
   const roles = (raw ?? '')
     .split(',')

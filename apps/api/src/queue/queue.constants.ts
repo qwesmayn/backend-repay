@@ -4,13 +4,12 @@ export const QUEUE = {
 } as const;
 
 /**
- * Очередь отправки on-chain транзакций для одной сети.
- * Обрабатывается строго с concurrency = 1 и одним кошельком, иначе sweep и charge
- * конфликтуют по nonce.
+ * Очередь изменяющих вызовов одного аккаунта биржи (переводы, ордера, выводы).
+ * Обрабатывается строго с concurrency = 1: rate limit биржи и отсутствие гонок по балансу.
  */
-export function txQueueName(chainId: number): string {
-  if (!Number.isInteger(chainId) || chainId <= 0) {
-    throw new Error(`Invalid chainId: ${chainId}`);
+export function providerQueueName(accountId: string): string {
+  if (!/^[\w-]+$/.test(accountId)) {
+    throw new Error(`Invalid provider account id: ${accountId}`);
   }
-  return `tx-${chainId}`;
+  return `provider-${accountId}`;
 }

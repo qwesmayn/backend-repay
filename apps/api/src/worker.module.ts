@@ -4,18 +4,24 @@ import { configModuleOptions } from './config/config.options.js';
 import type { WorkerRole } from './config/env.validation.js';
 import workerConfig from './config/worker.config.js';
 import { DatabaseModule } from './database/database.module.js';
-import { DetectorModule } from './modules/detector/detector.module.js';
-import { IndexerModule } from './modules/indexer/indexer.module.js';
-import { KeeperModule } from './modules/keeper/keeper.module.js';
-import { SweeperModule } from './modules/sweeper/sweeper.module.js';
+import { DepositsWorkerModule } from './modules/deposits/deposits-worker.module.js';
+import { ExchangeWorkerModule } from './modules/exchange/exchange-worker.module.js';
+import { PayoutsWorkerModule } from './modules/payouts/payouts-worker.module.js';
+import { PoolWorkerModule } from './modules/pool/pool-worker.module.js';
+import { RatesWorkerModule } from './modules/rates/rates-worker.module.js';
+import { ReconciliationWorkerModule } from './modules/reconciliation/reconciliation-worker.module.js';
+import { TransfersWorkerModule } from './modules/transfers/transfers-worker.module.js';
 import { WebhooksWorkerModule } from './modules/webhooks/webhooks-worker.module.js';
 import { QueueModule } from './queue/queue.module.js';
 
 export const ROLE_MODULES: Record<WorkerRole, Type> = {
-  detector: DetectorModule,
-  sweeper: SweeperModule,
-  indexer: IndexerModule,
-  keeper: KeeperModule,
+  'deposit-watcher': DepositsWorkerModule,
+  pool: PoolWorkerModule,
+  transfers: TransfersWorkerModule,
+  payouts: PayoutsWorkerModule,
+  exchange: ExchangeWorkerModule,
+  rates: RatesWorkerModule,
+  reconciliation: ReconciliationWorkerModule,
   webhooks: WebhooksWorkerModule,
 };
 
