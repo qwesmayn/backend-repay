@@ -1,22 +1,23 @@
 import { sql } from 'drizzle-orm';
-import { check, integer, pgTable, text } from 'drizzle-orm/pg-core';
-import { createdAt, evmAddressCheck, id } from '../../../database/columns.js';
+import { check, pgTable, smallint, text, uuid } from 'drizzle-orm/pg-core';
+import { createdAt, id } from '../../../database/columns.js';
+import { users } from './users.js';
 
+/** Один пользователь = один мерчант (команды и роли — v1.1). Комиссия — у проекта. */
 export const merchants = pgTable(
   'merchants',
   {
     id: id(),
-    walletAddress: text('wallet_address').notNull().unique(),
+    userId: uuid('user_id')
+      .notNull()
+      .unique()
+      .references(() => users.id),
     name: text('name').notNull(),
-    email: text('email'),
-    // Комиссия в базисных пунктах: 100 = 1%.
-    feeBps: integer('fee_bps').notNull().default(100),
+    // Уровень онбординга (CUSTODIAL_PLAN §3.2): 0 — email + проект, 1 — упрощённая KYB, 2 — полная KYB.
+    onboardingTier: smallint('onboarding_tier').notNull().default(0),
     createdAt: createdAt(),
   },
-  (t) => [
-    evmAddressCheck('merchants_wallet_address_format', t.walletAddress),
-    check('merchants_fee_bps_range', sql`${t.feeBps} between 0 and 10000`),
-  ],
+  (t) => [check('merchants_onboarding_tier_range', sql`${t.onboardingTier} between 0 and 2`)],
 );
 
 export type Merchant = typeof merchants.$inferSelect;
