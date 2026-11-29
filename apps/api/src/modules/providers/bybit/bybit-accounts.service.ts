@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { BybitClient } from 'bybit-official-ts-sdk';
@@ -30,26 +31,28 @@ export class BybitAccountsService {
     label: string;
     credentials: Credentials;
   }): Promise<ProviderAccount> {
+    // id генерируем заранее: к нему привязан шифротекст ключей.
+    const id = randomUUID();
     const [row] = await this.db
       .insert(providerAccounts)
       .values({
+        id,
         providerId: input.providerId,
         kind: 'master',
         externalId: input.externalId,
         label: input.label,
-        credentialsEnc: this.cipher.encrypt(input.credentials),
+        credentialsEnc: this.cipher.encrypt(id, input.credentials),
       })
       .returning();
     return row!;
   }
 
-  /** Клиент Bybit для аккаунта из БД: ключи расшифровываются только здесь. */
   async clientFor(accountId: string): Promise<BybitClient> {
     const account = await this.getAccount(accountId);
     if (!account.credentialsEnc) {
       throw new Error(`Account ${accountId} has no credentials`);
     }
-    const { apiKey, apiSecret } = this.cipher.decrypt(account.credentialsEnc);
+    const { apiKey, apiSecret } = this.cipher.decrypt(account.id, account.credentialsEnc);
     return new BybitClient({ apiKey, apiSecret, testnet: this.config.testnet });
   }
 
@@ -91,15 +94,17 @@ export class BybitAccountsService {
       throw new Error(`Sub UID ${uid} created, but API key issuing failed`, { cause: error });
     }
 
+    const id = randomUUID();
     const [row] = await this.db
       .insert(providerAccounts)
       .values({
+        id,
         providerId: master.providerId,
         parentId: master.id,
         kind: 'sub',
         externalId: String(uid),
         label: input.username,
-        credentialsEnc: this.cipher.encrypt(credentials),
+        credentialsEnc: this.cipher.encrypt(id, credentials),
       })
       .returning();
     return row!;
