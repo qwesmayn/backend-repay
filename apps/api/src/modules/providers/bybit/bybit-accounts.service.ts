@@ -75,7 +75,6 @@ export class BybitAccountsService {
       switch: 1,
       isUta: true,
     });
-    this.assertOk(member, 'createSubMember');
     const { uid } = subMemberResult.parse(member.result);
 
     let credentials: Credentials;
@@ -86,7 +85,6 @@ export class BybitAccountsService {
         permissions: input.permissions ?? DEFAULT_SUB_PERMISSIONS,
         note: 'repay',
       });
-      this.assertOk(key, 'createSubApiKey');
       const parsed = subApiKeyResult.parse(key.result);
       credentials = { apiKey: parsed.apiKey, apiSecret: parsed.secret };
     } catch (error) {
@@ -116,11 +114,5 @@ export class BybitAccountsService {
       throw new Error(`Provider account ${accountId} not found`);
     }
     return account;
-  }
-
-  private assertOk(response: { retCode: number; retMsg: string }, op: string): void {
-    if (response.retCode !== 0) {
-      throw new Error(`Bybit ${op} failed: ${response.retCode} ${response.retMsg}`);
-    }
   }
 }
