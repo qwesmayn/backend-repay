@@ -68,12 +68,14 @@ export const envSchema = z.object({
     .transform((value) => value === 'true'),
 
   // KEK для credentials_enc: 32 байта в base64. Пусто = шифрование недоступно.
+  // Остаётся строкой: ConfigModule пишет в process.env только строки/числа/boolean,
+  // Buffer он молча пропустит. В Buffer превращает credentials.config.
   CREDENTIALS_KEK: z
     .string()
     .optional()
-    .transform((value) => (value ? Buffer.from(value, 'base64') : undefined))
+    .transform((value) => value || undefined)
     .refine(
-      (key) => key === undefined || key.length === 32,
+      (key) => key === undefined || Buffer.from(key, 'base64').length === 32,
       'CREDENTIALS_KEK must be 32 bytes in base64',
     ),
 
