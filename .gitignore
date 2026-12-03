@@ -45,6 +45,9 @@ coverage/
 .env.production.local
 .env.local
 
+# API-ключи мастер-аккаунтов бирж для cli/provision-accounts
+accounts.json
+
 # temp directory
 .temp
 .tmp

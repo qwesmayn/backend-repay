@@ -1,0 +1,7 @@
+{
+  "provider": "bybit",
+  "subsPerMaster": 5,
+  "masters": [
+    { "label": "bybit-master-1", "apiKey": "", "apiSecret": "" }
+  ]
+}
