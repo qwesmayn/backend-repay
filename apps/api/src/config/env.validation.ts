@@ -53,15 +53,6 @@ export const envSchema = z.object({
     .optional()
     .transform((value) => value || undefined),
 
-  // Ключи мастер-аккаунта Bybit. Пустая строка = не задано (клиент не создаётся).
-  BYBIT_API_KEY: z
-    .string()
-    .optional()
-    .transform((value) => value || undefined),
-  BYBIT_SECRET_KEY: z
-    .string()
-    .optional()
-    .transform((value) => value || undefined),
   BYBIT_TESTNET: z
     .enum(['true', 'false'])
     .default('false')
