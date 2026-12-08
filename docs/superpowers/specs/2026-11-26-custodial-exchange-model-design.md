@@ -84,6 +84,8 @@
 | `exchange_fees` | system × asset | комиссии биржи (обмен, вывод), если не перекладываются на мерчанта |
 | `quarantine`, `unrecognized` | system × asset | карантин и нераспознанные поступления |
 
+**Знаки в БД.** Ниже «+» и «−» — изменение баланса счёта. В `ledger_entries.amount` у `custody` знак обратный (−100 = на бирже прибавилось 100), у остальных счетов совпадает: тогда «где лежит» и «чьё» дают в сумме 0. Депозит 100 с комиссией 1: custody −100, available +99, revenue +1. Баланс `custody` = −SUM(amount), остальных = SUM(amount). Сумму 0, наличие проводок и запрет UPDATE/DELETE/TRUNCATE проверяют триггеры (миграция `0002_ledger_triggers`).
+
 Проводки (по типу транзакции, идемпотентность — UNIQUE (type, ref_type, ref_id)):
 - **deposit**: custody(суб) + amount; project.available + (amount − fee); revenue + fee.
 - **internal_transfer**: custody(мастер) + x; custody(суб) − x (комиссия биржи, если есть, → exchange_fees).
