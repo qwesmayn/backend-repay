@@ -19,10 +19,6 @@ import {
 
 type Line = { account: AccountRef; asset: Asset; units: bigint };
 
-/**
- * Единственный путь записи в ledger.
- * Гарантии «сумма = 0» и «только добавление» дополнительно держит Postgres (миграция 0002).
- */
 @Injectable()
 export class LedgerService {
   constructor(@Inject(DB) private readonly db: Database) {}
@@ -198,7 +194,6 @@ export class LedgerService {
   }
 }
 
-/** Проверка до похода в БД: понятная ошибка вместо исключения триггера. */
 function validate(input: PostInput): Line[] {
   const ref = `${input.type} ${input.refType}/${input.refId}`;
   if (input.entries.length < 2) {

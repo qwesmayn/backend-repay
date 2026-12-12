@@ -6,7 +6,6 @@ import { TEST_DB_NAME, connectionConfig } from './test-db.js';
 
 /** Один раз перед всеми интеграционными тестами: чистая база repay_test со всеми миграциями. */
 export default async function setup(): Promise<void> {
-  // Удалять базу нельзя, пока мы к ней подключены, поэтому заходим через рабочую.
   const admin = new pg.Client(connectionConfig('postgres'));
   await admin.connect();
   try {
