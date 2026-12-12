@@ -52,8 +52,6 @@ export async function provisionAccounts(
     const subs = await deps.accounts.listSubs(master.id);
     const missing = Math.max(0, input.subsPerMaster - subs.length);
 
-    // Все субаккаунты мастера на бирже — наши. Те, что есть на бирже, но не в БД
-    // (прошлый запуск упал на выпуске ключа), берём первыми; новые создаём только на остаток.
     const known = new Set(subs.map((s) => s.externalId));
     let orphans: BybitSubMember[] = [];
     if (missing > 0) {

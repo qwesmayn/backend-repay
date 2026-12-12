@@ -5,9 +5,10 @@ import { ledgerAccounts } from './ledger-accounts.js';
 import { ledgerTransactions } from './ledger-transactions.js';
 
 /**
- * Проводка: +amount — приход на счёт, −amount — расход. Append-only (UPDATE/DELETE запрещены).
- * Сумма проводок по tx_id в каждом активе = 0 — проверяется deferred constraint-триггером
- * (отдельная SQL-миграция вместе с сервисом ledger).
+ * Проводка: +amount — приход на счёт, −amount — расход. У `custody` знак обратный
+ * (−100 = на бирже прибавилось 100), поэтому сумма проводок по tx_id в каждом активе = 0.
+ * Триггеры в миграции 0002_ledger_triggers: сумма = 0 и хотя бы одна проводка (при COMMIT),
+ * UPDATE/DELETE/TRUNCATE запрещены.
  */
 export const ledgerEntries = pgTable(
   'ledger_entries',
