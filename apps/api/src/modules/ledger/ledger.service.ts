@@ -1,11 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DB, type Database } from '../../database/database.module.js';
 import type { Asset, Mode } from '../../database/enums.js';
 import { fromUnits, toUnits } from './money.js';
 import {
   type AccountRef,
   type DbTransaction,
+  InsufficientFundsError,
   InvalidEntriesError,
   LedgerConflictError,
   type PostInput,
@@ -31,7 +32,7 @@ export class LedgerService {
   async post(input: PostInput, tx?: DbTransaction): Promise<PostResult> {
     const lines = validate(input);
     if (tx) {
-      return this.write(tx, input, lines);
+      return tx.transaction((nested) => this.write(nested, input, lines));
     }
     return this.db.transaction((own) => this.write(own, input, lines));
   }
@@ -73,6 +74,15 @@ export class LedgerService {
     }
 
     const accountIds = await this.resolveAccounts(tx, input.mode, lines);
+    const projectIds = [
+      ...new Set(
+        lines.flatMap((line, i) =>
+          line.account.ownerType === 'project' ? [accountIds[i]!] : [],
+        ),
+      ),
+    ].sort();
+    await lockAccounts(tx, projectIds);
+
     await tx.insert(ledgerEntries).values(
       lines.map((line, i) => ({
         txId: created.id,
@@ -80,6 +90,8 @@ export class LedgerService {
         amount: fromUnits(line.units),
       })),
     );
+
+    await assertNotNegative(tx, projectIds, input);
     return { transactionId: created.id, duplicate: false };
   }
 
@@ -225,6 +237,46 @@ function validate(input: PostInput): Line[] {
     }
   }
   return lines;
+}
+
+/**
+ * Блокировка счетов проекта до конца транзакции. Параллельное списание с того же счёта
+ * ждёт здесь и потом видит уже закоммиченный остаток. Порядок по id — против deadlock.
+ */
+async function lockAccounts(tx: DbTransaction, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await tx
+    .select({ id: ledgerAccounts.id })
+    .from(ledgerAccounts)
+    .where(inArray(ledgerAccounts.id, ids))
+    .orderBy(ledgerAccounts.id)
+    .for('update');
+}
+
+/** Итог по каждому счёту проекта после наших проводок; минус — откат всей операции. */
+async function assertNotNegative(
+  tx: DbTransaction,
+  ids: string[],
+  input: PostInput,
+): Promise<void> {
+  if (ids.length === 0) return;
+  const negative = await tx
+    .select({
+      kind: ledgerAccounts.kind,
+      asset: ledgerAccounts.asset,
+      total: sql<string>`sum(${ledgerEntries.amount})`,
+    })
+    .from(ledgerEntries)
+    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerEntries.accountId))
+    .where(inArray(ledgerEntries.accountId, ids))
+    .groupBy(ledgerAccounts.id, ledgerAccounts.kind, ledgerAccounts.asset)
+    .having(sql`sum(${ledgerEntries.amount}) < 0`);
+  const [first] = negative;
+  if (first) {
+    throw new InsufficientFundsError(
+      `${input.type} ${input.refType}/${input.refId}: ${first.kind} ${first.asset} would be ${fromUnits(toUnits(first.total))}`,
+    );
+  }
 }
 
 function ownerIdOf(account: AccountRef): string | null {

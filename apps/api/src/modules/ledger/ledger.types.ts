@@ -51,6 +51,14 @@ export class InvalidEntriesError extends Error {
   }
 }
 
+/** После операции баланс available или hold проекта ушёл бы в минус. Ничего не записано. */
+export class InsufficientFundsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InsufficientFundsError';
+  }
+}
+
 /** Операция с этим ref уже проведена, но с другими строками или в другом mode. */
 export class LedgerConflictError extends Error {
   constructor(message: string) {
