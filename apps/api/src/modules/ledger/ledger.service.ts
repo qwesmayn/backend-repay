@@ -6,11 +6,14 @@ import { fromUnits, toUnits } from './money.js';
 import {
   type AccountRef,
   type DbTransaction,
+  type HoldInput,
   InsufficientFundsError,
   InvalidEntriesError,
   LedgerConflictError,
+  type LedgerTransactionType,
   type PostInput,
   type PostResult,
+  type ReleaseInput,
 } from './ledger.types.js';
 import {
   ledgerAccounts,
@@ -35,6 +38,48 @@ export class LedgerService {
       return tx.transaction((nested) => this.write(nested, input, lines));
     }
     return this.db.transaction((own) => this.write(own, input, lines));
+  }
+
+  /** Заморозить сумму проекта под вывод или обмен: available → hold. */
+  async hold(input: HoldInput, tx?: DbTransaction): Promise<PostResult> {
+    const ref = `${input.kind}_hold ${input.kind}/${input.refId}`;
+    let units: bigint;
+    try {
+      units = toUnits(input.amount);
+    } catch (error) {
+      throw new InvalidEntriesError(`${ref}: ${(error as Error).message}`);
+    }
+    if (units <= 0n) {
+      throw new InvalidEntriesError(`${ref}: amount must be positive`);
+    }
+    const amount = fromUnits(units);
+    const owner = { ownerType: 'project', ownerId: input.projectId } as const;
+    return this.post(
+      {
+        mode: input.mode,
+        type: `${input.kind}_hold`,
+        refType: input.kind,
+        refId: input.refId,
+        entries: [
+          {
+            account: { ...owner, kind: 'available' },
+            asset: input.asset,
+            amount: `-${amount}`,
+          },
+          { account: { ...owner, kind: 'hold' }, asset: input.asset, amount },
+        ],
+      },
+      tx,
+    );
+  }
+
+  /**
+   * Разморозить холд: hold → available ровно на замороженную сумму, один раз.
+   * После `<kind>_complete` отменять нечего — LedgerConflictError.
+   */
+  async release(input: ReleaseInput, tx?: DbTransaction): Promise<PostResult> {
+    const run = (t: DbTransaction) => this.releaseIn(t, input);
+    return tx ? tx.transaction(run) : this.db.transaction(run);
   }
 
   /** Баланс кармашка. У custody — сколько лежит на бирже (знак в БД обратный). */
@@ -156,6 +201,69 @@ export class LedgerService {
       );
     }
     return { transactionId: found.id, duplicate: true };
+  }
+
+  private async releaseIn(
+    tx: DbTransaction,
+    input: ReleaseInput,
+  ): Promise<PostResult> {
+    const ref = `${input.kind}/${input.refId}`;
+    const stepOf = (type: LedgerTransactionType) =>
+      and(
+        eq(ledgerTransactions.type, type),
+        eq(ledgerTransactions.refType, input.kind),
+        eq(ledgerTransactions.refId, input.refId),
+      );
+
+    // Блокировка строки холда: release и будущий *_complete по одному ref идут по очереди.
+    const [held] = await tx
+      .select({ id: ledgerTransactions.id, mode: ledgerTransactions.mode })
+      .from(ledgerTransactions)
+      .where(stepOf(`${input.kind}_hold`))
+      .for('update');
+    if (!held || held.mode !== input.mode) {
+      throw new LedgerConflictError(`${ref}: no ${input.mode} hold to release`);
+    }
+
+    const [completed] = await tx
+      .select({ id: ledgerTransactions.id })
+      .from(ledgerTransactions)
+      .where(stepOf(`${input.kind}_complete`));
+    if (completed) {
+      throw new LedgerConflictError(
+        `${ref}: already completed, cannot release`,
+      );
+    }
+
+    const heldEntries = await tx
+      .select({
+        ownerId: ledgerAccounts.ownerId,
+        kind: ledgerAccounts.kind,
+        asset: ledgerAccounts.asset,
+        amount: ledgerEntries.amount,
+      })
+      .from(ledgerEntries)
+      .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerEntries.accountId))
+      .where(eq(ledgerEntries.txId, held.id));
+
+    return this.post(
+      {
+        mode: input.mode,
+        type: `${input.kind}_release`,
+        refType: input.kind,
+        refId: input.refId,
+        entries: heldEntries.map((e) => ({
+          account: {
+            ownerType: 'project',
+            ownerId: e.ownerId!,
+            kind: e.kind as 'available' | 'hold',
+          },
+          asset: e.asset,
+          amount: fromUnits(-toUnits(e.amount)),
+        })),
+      },
+      tx,
+    );
   }
 
   /**

@@ -243,6 +243,107 @@ describe('LedgerService.post', () => {
   });
 });
 
+describe('LedgerService holds', () => {
+  async function funded(amount: string) {
+    const s = scenario();
+    await ledger.post(s.deposit(amount, '0'));
+    const projectId = s.available.ownerId;
+    const holdFor = (value: string, refId = randomUUID()) =>
+      ledger.hold({
+        mode: 'test',
+        kind: 'payout',
+        refId,
+        projectId,
+        asset: 'USDT',
+        amount: value,
+      });
+    const release = (refId: string) =>
+      ledger.release({ mode: 'test', kind: 'payout', refId });
+    const balances = async () => ({
+      available: await ledger.getBalance('test', s.available, 'USDT'),
+      hold: await ledger.getBalance('test', s.hold, 'USDT'),
+    });
+    return { ...s, holdFor, release, balances };
+  }
+
+  it('moves available to hold', async () => {
+    const { holdFor, balances } = await funded('100');
+
+    await holdFor('30');
+
+    expect(await balances()).toEqual({ available: '70', hold: '30' });
+  });
+
+  it('rejects a hold above available', async () => {
+    const { holdFor, balances } = await funded('100');
+
+    await expect(holdFor('100.5')).rejects.toThrow(InsufficientFundsError);
+    expect(await balances()).toEqual({ available: '100', hold: '0' });
+  });
+
+  it.each(['0', '-5'])(
+    'rejects a non-positive hold amount %s',
+    async (amount) => {
+      const { holdFor, balances } = await funded('100');
+
+      await expect(holdFor(amount)).rejects.toThrow(InvalidEntriesError);
+      expect(await balances()).toEqual({ available: '100', hold: '0' });
+    },
+  );
+
+  it('releases exactly the held amount, once', async () => {
+    const { holdFor, release, balances } = await funded('100');
+    const refId = randomUUID();
+    await holdFor('30', refId);
+
+    const first = await release(refId);
+    const second = await release(refId);
+
+    expect(first.duplicate).toBe(false);
+    expect(second).toEqual({
+      transactionId: first.transactionId,
+      duplicate: true,
+    });
+    expect(await balances()).toEqual({ available: '100', hold: '0' });
+  });
+
+  it('releases once under concurrent calls', async () => {
+    const { holdFor, release, balances } = await funded('100');
+    const refId = randomUUID();
+    await holdFor('30', refId);
+
+    const results = await Promise.all([release(refId), release(refId)]);
+
+    expect(results.filter((r) => r.duplicate)).toHaveLength(1);
+    expect(await balances()).toEqual({ available: '100', hold: '0' });
+  });
+
+  it('rejects the release of an unknown hold', async () => {
+    const { release } = await funded('100');
+
+    await expect(release(randomUUID())).rejects.toThrow(LedgerConflictError);
+  });
+
+  it('rejects a release after the payout is completed', async () => {
+    const { holdFor, release, custody, hold, balances } = await funded('100');
+    const refId = randomUUID();
+    await holdFor('30', refId);
+    await ledger.post({
+      mode: 'test',
+      type: 'payout_complete',
+      refType: 'payout',
+      refId,
+      entries: [
+        { account: hold, asset: 'USDT', amount: '-30' },
+        { account: custody, asset: 'USDT', amount: '30' },
+      ],
+    });
+
+    await expect(release(refId)).rejects.toThrow(LedgerConflictError);
+    expect(await balances()).toEqual({ available: '70', hold: '0' });
+  });
+});
+
 describe('LedgerService.post: no negative project balances', () => {
   it('rejects an overdraft by the smallest unit and writes nothing', async () => {
     const { available, deposit, spend } = scenario();

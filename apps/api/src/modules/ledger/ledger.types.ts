@@ -43,6 +43,25 @@ export type PostResult = {
   duplicate: boolean;
 };
 
+export type HoldKind = 'payout' | 'conversion';
+
+export type HoldInput = {
+  mode: Mode;
+  kind: HoldKind;
+  /** id вывода или обмена. */
+  refId: string;
+  projectId: string;
+  asset: Asset;
+  /** Положительная сумма. */
+  amount: string;
+};
+
+export type ReleaseInput = {
+  mode: Mode;
+  kind: HoldKind;
+  refId: string;
+};
+
 /** Проводки неверны: меньше двух строк, нулевая или кривая сумма, сумма по активу ≠ 0. */
 export class InvalidEntriesError extends Error {
   constructor(message: string) {
