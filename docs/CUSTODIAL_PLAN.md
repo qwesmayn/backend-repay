@@ -194,9 +194,9 @@
 - [ ] `payment_links` (project_id, slug, amount_usd или «свободная сумма», title, active)
 
 **Ledger и движения**
-- [ ] `ledger_accounts` (id, owner_type project/provider_account/system, owner_id, asset, kind custody/available/hold/revenue/exchange_fees/quarantine/unrecognized) — UNIQUE (owner_type, owner_id, asset, kind)
-- [ ] `ledger_entries` (id, tx_id, account_id, amount (±), created_at) — сумма по tx_id и активу = 0; append-only
-- [ ] `ledger_transactions` (id, type — шаг: deposit_credit/deposit_release/deposit_refund, transfer, conversion_hold/complete/release, payout_hold/complete/release, adjustment; ref_type deposit/internal_transfer/conversion/payout/reconciliation_run, ref_id, created_at) — UNIQUE (type, ref_type, ref_id) кроме adjustment
+- [x] `ledger_accounts` (id, owner_type project/provider_account/system, owner_id, asset, kind custody/available/hold/revenue/exchange_fees/quarantine/unrecognized) — UNIQUE (owner_type, owner_id, asset, kind)
+- [x] `ledger_entries` (id, tx_id, account_id, amount (±), created_at) — сумма по tx_id и активу = 0; append-only
+- [x] `ledger_transactions` (id, type — шаг: deposit_credit/deposit_release/deposit_refund, transfer, conversion_hold/complete/release, payout_hold/complete/release, adjustment; ref_type deposit/internal_transfer/conversion/payout/reconciliation_run, ref_id, created_at) — UNIQUE (type, ref_type, ref_id) кроме adjustment
 - [ ] `conversions` (project_id, from_asset, to_asset, amount_from, amount_to, quoted_rate, fact_rate, spread_bps, provider_account_id, provider_order_id, status)
 - [ ] `payouts` (project_id, withdrawal_address_id, network, asset, amount, fee, provider_account_id, provider_withdrawal_id, tx_hash, status queued/submitted/completed/failed)
 
@@ -311,9 +311,10 @@ interface ExchangeProvider {
 - [ ] API-ключи проекта (sha256, test/live, live только для `approved`), `ApiKeyGuard`
 
 **Дни 5–7. Ledger**
-- [ ] Счета (custody / available / hold / revenue / …), проводки (append-only, сумма tx по активу = 0 — CHECK/триггер), холды
-- [ ] Сервис проводок: идемпотентность по (type, ref), блокировки на уровне счёта, тесты на конкурентность
+- [x] Счета (custody / available / hold / revenue / …), проводки (append-only, сумма tx по активу = 0 — CHECK/триггер), холды
+- [x] Сервис проводок: идемпотентность по (type, ref), блокировки на уровне счёта, тесты на конкурентность
 - [ ] Property-тесты: баланс мерчанта никогда не уходит в минус, сумма всех проводок = 0
+- [ ] `*_complete` для выводов и обменов: брать `for update` строку холда и проверять, что `*_release` не было (сейчас в тестах проводится вручную через `post()`)
 
 **Результат недели:** мерчант регистрируется, создаёт проект, проходит модерацию, получает ключи; ledger покрыт тестами.
 

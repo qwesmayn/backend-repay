@@ -1,15 +1,19 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DB, type Database } from '../../database/database.module.js';
 import type { Asset, Mode } from '../../database/enums.js';
 import { fromUnits, toUnits } from './money.js';
 import {
   type AccountRef,
   type DbTransaction,
+  type HoldInput,
+  InsufficientFundsError,
   InvalidEntriesError,
   LedgerConflictError,
+  type LedgerTransactionType,
   type PostInput,
   type PostResult,
+  type ReleaseInput,
 } from './ledger.types.js';
 import {
   ledgerAccounts,
@@ -31,9 +35,51 @@ export class LedgerService {
   async post(input: PostInput, tx?: DbTransaction): Promise<PostResult> {
     const lines = validate(input);
     if (tx) {
-      return this.write(tx, input, lines);
+      return tx.transaction((nested) => this.write(nested, input, lines));
     }
     return this.db.transaction((own) => this.write(own, input, lines));
+  }
+
+  /** Заморозить сумму проекта под вывод или обмен: available → hold. */
+  async hold(input: HoldInput, tx?: DbTransaction): Promise<PostResult> {
+    const ref = `${input.kind}_hold ${input.kind}/${input.refId}`;
+    let units: bigint;
+    try {
+      units = toUnits(input.amount);
+    } catch (error) {
+      throw new InvalidEntriesError(`${ref}: ${(error as Error).message}`);
+    }
+    if (units <= 0n) {
+      throw new InvalidEntriesError(`${ref}: amount must be positive`);
+    }
+    const amount = fromUnits(units);
+    const owner = { ownerType: 'project', ownerId: input.projectId } as const;
+    return this.post(
+      {
+        mode: input.mode,
+        type: `${input.kind}_hold`,
+        refType: input.kind,
+        refId: input.refId,
+        entries: [
+          {
+            account: { ...owner, kind: 'available' },
+            asset: input.asset,
+            amount: `-${amount}`,
+          },
+          { account: { ...owner, kind: 'hold' }, asset: input.asset, amount },
+        ],
+      },
+      tx,
+    );
+  }
+
+  /**
+   * Разморозить холд: hold → available ровно на замороженную сумму, один раз.
+   * После `<kind>_complete` отменять нечего — LedgerConflictError.
+   */
+  async release(input: ReleaseInput, tx?: DbTransaction): Promise<PostResult> {
+    const run = (t: DbTransaction) => this.releaseIn(t, input);
+    return tx ? tx.transaction(run) : this.db.transaction(run);
   }
 
   /** Баланс кармашка. У custody — сколько лежит на бирже (знак в БД обратный). */
@@ -73,6 +119,15 @@ export class LedgerService {
     }
 
     const accountIds = await this.resolveAccounts(tx, input.mode, lines);
+    const projectIds = [
+      ...new Set(
+        lines.flatMap((line, i) =>
+          line.account.ownerType === 'project' ? [accountIds[i]!] : [],
+        ),
+      ),
+    ].sort();
+    await lockAccounts(tx, projectIds);
+
     await tx.insert(ledgerEntries).values(
       lines.map((line, i) => ({
         txId: created.id,
@@ -80,6 +135,8 @@ export class LedgerService {
         amount: fromUnits(line.units),
       })),
     );
+
+    await assertNotNegative(tx, projectIds, input);
     return { transactionId: created.id, duplicate: false };
   }
 
@@ -144,6 +201,69 @@ export class LedgerService {
       );
     }
     return { transactionId: found.id, duplicate: true };
+  }
+
+  private async releaseIn(
+    tx: DbTransaction,
+    input: ReleaseInput,
+  ): Promise<PostResult> {
+    const ref = `${input.kind}/${input.refId}`;
+    const stepOf = (type: LedgerTransactionType) =>
+      and(
+        eq(ledgerTransactions.type, type),
+        eq(ledgerTransactions.refType, input.kind),
+        eq(ledgerTransactions.refId, input.refId),
+      );
+
+    // Блокировка строки холда: release и будущий *_complete по одному ref идут по очереди.
+    const [held] = await tx
+      .select({ id: ledgerTransactions.id, mode: ledgerTransactions.mode })
+      .from(ledgerTransactions)
+      .where(stepOf(`${input.kind}_hold`))
+      .for('update');
+    if (!held || held.mode !== input.mode) {
+      throw new LedgerConflictError(`${ref}: no ${input.mode} hold to release`);
+    }
+
+    const [completed] = await tx
+      .select({ id: ledgerTransactions.id })
+      .from(ledgerTransactions)
+      .where(stepOf(`${input.kind}_complete`));
+    if (completed) {
+      throw new LedgerConflictError(
+        `${ref}: already completed, cannot release`,
+      );
+    }
+
+    const heldEntries = await tx
+      .select({
+        ownerId: ledgerAccounts.ownerId,
+        kind: ledgerAccounts.kind,
+        asset: ledgerAccounts.asset,
+        amount: ledgerEntries.amount,
+      })
+      .from(ledgerEntries)
+      .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerEntries.accountId))
+      .where(eq(ledgerEntries.txId, held.id));
+
+    return this.post(
+      {
+        mode: input.mode,
+        type: `${input.kind}_release`,
+        refType: input.kind,
+        refId: input.refId,
+        entries: heldEntries.map((e) => ({
+          account: {
+            ownerType: 'project',
+            ownerId: e.ownerId!,
+            kind: e.kind as 'available' | 'hold',
+          },
+          asset: e.asset,
+          amount: fromUnits(-toUnits(e.amount)),
+        })),
+      },
+      tx,
+    );
   }
 
   /**
@@ -225,6 +345,46 @@ function validate(input: PostInput): Line[] {
     }
   }
   return lines;
+}
+
+/**
+ * Блокировка счетов проекта до конца транзакции. Параллельное списание с того же счёта
+ * ждёт здесь и потом видит уже закоммиченный остаток. Порядок по id — против deadlock.
+ */
+async function lockAccounts(tx: DbTransaction, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await tx
+    .select({ id: ledgerAccounts.id })
+    .from(ledgerAccounts)
+    .where(inArray(ledgerAccounts.id, ids))
+    .orderBy(ledgerAccounts.id)
+    .for('update');
+}
+
+/** Итог по каждому счёту проекта после наших проводок; минус — откат всей операции. */
+async function assertNotNegative(
+  tx: DbTransaction,
+  ids: string[],
+  input: PostInput,
+): Promise<void> {
+  if (ids.length === 0) return;
+  const negative = await tx
+    .select({
+      kind: ledgerAccounts.kind,
+      asset: ledgerAccounts.asset,
+      total: sql<string>`sum(${ledgerEntries.amount})`,
+    })
+    .from(ledgerEntries)
+    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerEntries.accountId))
+    .where(inArray(ledgerEntries.accountId, ids))
+    .groupBy(ledgerAccounts.id, ledgerAccounts.kind, ledgerAccounts.asset)
+    .having(sql`sum(${ledgerEntries.amount}) < 0`);
+  const [first] = negative;
+  if (first) {
+    throw new InsufficientFundsError(
+      `${input.type} ${input.refType}/${input.refId}: ${first.kind} ${first.asset} would be ${fromUnits(toUnits(first.total))}`,
+    );
+  }
 }
 
 function ownerIdOf(account: AccountRef): string | null {
