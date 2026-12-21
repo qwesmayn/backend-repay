@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { getTableColumns, sql } from 'drizzle-orm';
 import { check, pgTable, text } from 'drizzle-orm/pg-core';
 import { createdAt, id, timestamptz } from '../../../database/columns.js';
 
@@ -8,7 +8,6 @@ export const users = pgTable(
     id: id(),
     // null — вход только через Telegram. Хранится в lowercase.
     email: text('email').unique(),
-    // null — вход только через провайдера (Google/Telegram). argon2id.
     passwordHash: text('password_hash'),
     emailVerifiedAt: timestamptz('email_verified_at'),
     // TOTP-секрет, зашифрованный ключом приложения (не в открытом виде).
@@ -23,4 +22,8 @@ export const users = pgTable(
 );
 
 export type User = typeof users.$inferSelect;
+export type UserOmitPass = Omit<User, 'passwordHash'>
 export type NewUser = typeof users.$inferInsert;
+
+const { passwordHash: _passwordHash, ...publicUserColumns } = getTableColumns(users);
+export { publicUserColumns };

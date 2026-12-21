@@ -1,5 +1,6 @@
 import type { ConfigModuleOptions } from '@nestjs/config';
 import appConfig from './app.config.js';
+import authConfig from './auth.config.js';
 import bybitConfig from './bybit.config.js';
 import credentialsConfig from './credentials.config.js';
 import databaseConfig from './database.config.js';
@@ -12,5 +13,13 @@ export const configModuleOptions: ConfigModuleOptions = {
   envFilePath: '.env',
   ignoreEnvFile: process.env.NODE_ENV === 'test',
   validationSchema: envSchema,
-  load: [appConfig, bybitConfig, credentialsConfig, databaseConfig, redisConfig, workerConfig],
+  load: [
+    appConfig,
+    authConfig,
+    bybitConfig,
+    credentialsConfig,
+    databaseConfig,
+    redisConfig,
+    workerConfig,
+  ],
 };

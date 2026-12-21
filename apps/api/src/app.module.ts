@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { configModuleOptions } from './config/config.options.js';
 import { DatabaseModule } from './database/database.module.js';
+import { AuthModule } from './modules/auth/auth.module.js';
 import { DepositsModule } from './modules/deposits/deposits.module.js';
 import { ExchangeModule } from './modules/exchange/exchange.module.js';
 import { HealthModule } from './modules/health/health.module.js';
@@ -17,13 +18,16 @@ import { ReconciliationModule } from './modules/reconciliation/reconciliation.mo
 import { SanctionsModule } from './modules/sanctions/sanctions.module.js';
 import { TransfersModule } from './modules/transfers/transfers.module.js';
 import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
+import { RedisModule } from './redis/redis.module.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot(configModuleOptions),
     DatabaseModule,
+    RedisModule,
     HealthModule,
     // Домен (API)
+    AuthModule,
     MerchantsModule,
     ProjectsModule,
     InvoicesModule,

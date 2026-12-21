@@ -40,6 +40,24 @@ describe('envSchema', () => {
     expect(envSchema.parse({ ...base, REDIS_PASSWORD: 's3cret' }).REDIS_PASSWORD).toBe('s3cret');
   });
 
+  it('parses CORS_ORIGINS into a list, empty by default', () => {
+    expect(envSchema.parse(base).CORS_ORIGINS).toEqual([]);
+    expect(
+      envSchema.parse({ ...base, CORS_ORIGINS: ' https://app.repay.io , https://admin.repay.io,' })
+        .CORS_ORIGINS,
+    ).toEqual(['https://app.repay.io', 'https://admin.repay.io']);
+  });
+
+  it('rejects CORS_ORIGINS entries that are not http(s) URLs', () => {
+    expect(envSchema.safeParse({ ...base, CORS_ORIGINS: 'app.repay.io' }).success).toBe(false);
+    expect(envSchema.safeParse({ ...base, CORS_ORIGINS: 'ftp://x.io' }).success).toBe(false);
+  });
+
+  it('SESSION_COOKIE_SECURE is true unless explicitly disabled', () => {
+    expect(envSchema.parse(base).SESSION_COOKIE_SECURE).toBe(true);
+    expect(envSchema.parse({ ...base, SESSION_COOKIE_SECURE: 'false' }).SESSION_COOKIE_SECURE).toBe(false);
+  });
+
   it('rejects unknown worker role', () => {
     const result = envSchema.safeParse({ ...base, WORKER_ROLES: 'pool,miner' });
     expect(result.success).toBe(false);

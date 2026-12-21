@@ -10,5 +10,6 @@ import { MerchantsService } from './merchants.service.js';
 @Module({
   controllers: [MerchantsController],
   providers: [MerchantsService],
+  exports: [MerchantsService],
 })
 export class MerchantsModule {}

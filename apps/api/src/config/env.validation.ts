@@ -70,6 +70,26 @@ export const envSchema = z.object({
       'CREDENTIALS_KEK must be 32 bytes in base64',
     ),
 
+  // Фронты, которым браузер разрешит ходить в API с cookie (через запятую).
+  // Пример: https://app.repay.io,https://admin.repay.io. Пусто = ни одному.
+  CORS_ORIGINS: z
+    .string()
+    .default('')
+    .transform((raw) =>
+      raw
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.url({ protocol: /^https?$/ }))),
+
+  // Secure-флаг cookie сессии: браузер отдаёт её только по HTTPS.
+  // false — только для локальной разработки по http (Safari не принимает Secure-cookie на http://localhost).
+  SESSION_COOKIE_SECURE: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
+
   WORKER_ROLES: z
     .string()
     .default('')
