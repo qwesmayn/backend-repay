@@ -34,7 +34,9 @@
 ## API
 
 Два способа аутентификации:
-- **Дашборд** (`/auth/*`, `/dashboard/*`) — cookie сессии `repay_sid` (httpOnly, Secure, SameSite=Lax). Изменяющие запросы требуют заголовок `X-CSRF-Token` (double submit).
+- **Дашборд** (`/auth/*`, `/dashboard/*`) — cookie сессии `repay_sid` (httpOnly, Secure, SameSite=Lax). Изменяющие запросы (всё, кроме GET/HEAD/OPTIONS) требуют заголовок `X-CSRF-Token`, иначе 403.
+  - CSRF — **synchronizer token**: свой случайный токен у каждой сессии, хранится в сессии на сервере, сравнивается за константное время. Фронт получает его в ответе на вход/регистрацию и из `GET /auth/session` (после перезагрузки страницы или редиректа от Google). Не double submit cookie: дашборд и админка — отдельные фронты на поддоменах (`app.`, `admin.`), а cookie, поставленную `api.`, их JavaScript прочитать не может.
+  - Фронты, которым можно ходить в API с cookie, перечислены в `CORS_ORIGINS`.
 - **Публичный API** (`/v1/*`) — `Authorization: Bearer sk_live_…` / `sk_test_…`.
 
 Формат ошибок везде: `{"error": {"code": "invalid_credentials", "message": "..."}}`.
@@ -43,16 +45,17 @@
 
 | Метод | Путь | Тело / параметры | Ответ |
 |---|---|---|---|
-| POST | `/auth/register` | `{email, password, name}` | 201 + cookie. Создаёт user + merchant, шлёт письмо подтверждения. 409 `email_taken` |
+| POST | `/auth/register` | `{email, password, name}` | 201 + cookie + `{csrfToken}`. Создаёт user + merchant, шлёт письмо подтверждения. 409 `email_taken` |
 | POST | `/auth/verify-email` | `{token}` | 204 |
 | POST | `/auth/verify-email/resend` | — (сессия) | 204, не чаще 1 раза в минуту |
-| POST | `/auth/login` | `{email, password}` | 204 + cookie. 401 `invalid_credentials` (одинаково для «нет юзера» и «неверный пароль») |
+| POST | `/auth/login` | `{email, password}` | 200 + cookie + `{csrfToken}`. 401 `invalid_credentials` (одинаково для «нет юзера» и «неверный пароль») |
 | POST | `/auth/logout` | — | 204, сессия удаляется |
+| GET | `/auth/session` | — (сессия) | `{user: {id, email \| null, emailVerified}, csrfToken}`. 401 без сессии. Лёгкая проверка «кто вошёл» для фронта; полный профиль — `GET /dashboard/me` |
 | POST | `/auth/password/forgot` | `{email}` | всегда 204 (не раскрываем наличие email) |
 | POST | `/auth/password/reset` | `{token, password}` | 204, **все сессии пользователя отзываются** |
 | GET | `/auth/google` | `?link=1` — привязать к текущему аккаунту | 302 на Google (state + PKCE) |
 | GET | `/auth/google/callback` | `code`, `state` | 302 в дашборд + cookie |
-| POST | `/auth/telegram` | `{id, first_name, last_name?, username?, photo_url?, auth_date, hash}` от Login Widget; `?link=1` — привязать | 204 + cookie. 401 `invalid_telegram_auth` |
+| POST | `/auth/telegram` | `{id, first_name, last_name?, username?, photo_url?, auth_date, hash}` от Login Widget; `?link=1` — привязать | 200 + cookie + `{csrfToken}`. 401 `invalid_telegram_auth` |
 
 Проверка Telegram: `secret = SHA256(bot_token)`, `hash == HMAC_SHA256(secret, data_check_string)` (поля кроме `hash`, отсортированы, `key=value` через `\n`), сравнение за константное время; `auth_date` не старше 10 минут (защита от повторного использования). Нужен бот (BotFather → `/setdomain` на домен дашборда); `TELEGRAM_BOT_TOKEN` в env.
 
@@ -62,7 +65,7 @@
 3. Иначе (только Google): email у Google подтверждён и есть пользователь с этим email → привязать и войти. Неподтверждённый email → 409 `email_exists_login_first` (защита от захвата аккаунта).
 4. Иначе → создать user + merchant (имя от провайдера) + запись в `oauth_accounts`. Google: email сразу подтверждён. Telegram: user без email.
 
-Безопасность: пароли — argon2id, минимум 10 символов; rate limit на `/auth/login`, `/auth/register`, `/auth/password/*` по IP и по email; ротация id сессии при входе; срок сессии 30 дней скользящий.
+Безопасность: пароли — argon2id, от 12 до 128 символов; rate limit на `/auth/login`, `/auth/register`, `/auth/password/*` по IP и по email; ротация id сессии при входе; срок сессии 30 дней скользящий.
 
 ### Аккаунт — `/dashboard/me`
 
@@ -120,4 +123,6 @@
 
 ## Остаётся исполнителю
 
-Отправка писем (провайдер, шаблоны), выбор библиотек (passport-стратегии, argon2, CSRF), cron или ленивая активация адресов вывода, точные значения rate limit.
+Отправка писем (провайдер, шаблоны), cron или ленивая активация адресов вывода, точные значения rate limit.
+
+Уже выбрано: argon2id — пакет `argon2`; сессии и CSRF — свой `SessionStore` поверх ioredis и `SessionGuard` (без passport); cookie — `cookie-parser`.

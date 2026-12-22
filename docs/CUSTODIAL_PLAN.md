@@ -171,9 +171,9 @@
 ### 1.4 Схема БД (минимум)
 
 **Аккаунты и проекты** (детали — [auth-спека](superpowers/specs/2026-11-25-merchant-auth-api-custodial-design.md))
-- [ ] `users` (id, email nullable, password_hash nullable, email_verified_at, totp_secret_enc, totp_enabled_at, created_at)
-- [ ] `oauth_accounts` (user_id, provider google/telegram, provider_user_id, email, username) — UNIQUE (provider, provider_user_id)
-- [ ] `merchants` (id, user_id UNIQUE, name, onboarding_tier, created_at)
+- [x] `users` (id, email nullable, password_hash nullable, email_verified_at, totp_secret_enc, totp_enabled_at, created_at)
+- [x] `oauth_accounts` (user_id, provider google/telegram, provider_user_id, email, username) — UNIQUE (provider, provider_user_id)
+- [x] `merchants` (id, user_id UNIQUE, name, onboarding_tier, created_at)
 - [ ] `projects` (id, merchant_id, type, name, business_url, country, expected_monthly_volume, description, status draft/pending_review/approved/rejected/suspended, review_note, fee_bps, created_at)
 - [ ] `project_settings` (project_id, accepted_assets jsonb, auto_convert_to, auto_payout jsonb)
 - [ ] `api_keys` (project_id, name, prefix, sha256_hash, mode test/live, last_used_at, revoked_at)
@@ -297,12 +297,14 @@ interface ExchangeProvider {
 **День 1. Монорепо и окружение**
 - [x] Bun workspaces, `tsconfig.base.json`, docker-compose (Postgres 17 + Redis 7), zod-валидация env
 - [x] Каркас модульного монолита, health, Vitest + SWC
-- [ ] GitHub Actions: oxlint, typecheck, vitest
+- [x] GitHub Actions: oxlint, typecheck, vitest
 - [ ] Выбор двух бирж, заявки на корпоративные/брокерские аккаунты с субаккаунтами
 
 **Дни 2–3. Аккаунты**
-- [ ] Схема `users`, `oauth_accounts`, `merchants`; миграции
-- [ ] Email + пароль (argon2id), подтверждение email, сброс пароля, сессии в Redis, CSRF
+- [x] Схема `users`, `oauth_accounts`, `merchants`; миграции
+- [x] Email + пароль (argon2id), сессии в Redis, CSRF
+- [ ] Регистрация создаёт merchant, `GET /dashboard/me`, единый формат ошибок, rate limit
+- [ ] Подтверждение email, сброс пароля
 - [ ] Google (OAuth 2.0 + PKCE), Telegram (Login Widget)
 - [ ] 2FA (TOTP)
 
