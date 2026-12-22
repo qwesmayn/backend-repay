@@ -9,7 +9,8 @@ import * as argon2 from 'argon2';
 import type { Session, SessionMeta, SessionStore } from '../../sessions/session-store.js';
 import { MerchantsService } from '../merchants/merchants.service.js';
 import type { UserOmitPass } from '../merchants/schema/users.js';
-import { CreateUserDto } from './dtos/create-user-dto.js';
+import type { LoginDto } from './dtos/login.dto.js';
+import type { RegisterDto } from './dtos/register.dto.js';
 import { MERCHANT_SESSIONS } from './merchant-sessions.js';
 
 export type SignedIn = { token: string; session: Session };
@@ -30,24 +31,26 @@ export class AuthService {
     @Inject(MERCHANT_SESSIONS) private readonly sessions: SessionStore,
   ) {}
 
-  async register(dto: CreateUserDto, meta: SessionMeta): Promise<SignedIn> {
+  async register(dto: RegisterDto, meta: SessionMeta): Promise<SignedIn> {
     if (await this.merchantService.findByEmail(dto.email)) {
       throw new ConflictException('User already exists');
     }
 
-    const user = await this.merchantService.create({
+    const passwordHash = await argon2.hash(dto.password);
+    const account = await this.merchantService.registerAccount({
       email: dto.email,
-      passwordHash: await argon2.hash(dto.password),
+      passwordHash,
+      name: dto.name,
     });
-    
-    if (!user) {
+
+    if (!account) {
       throw new ConflictException('User already exists');
     }
 
-    return this.sessions.create(user.id, meta);
+    return this.sessions.create(account.user.id, meta);
   }
 
-  async login(dto: CreateUserDto, meta: SessionMeta): Promise<SignedIn> {
+  async login(dto: LoginDto, meta: SessionMeta): Promise<SignedIn> {
     const user = await this.merchantService.findByEmailWithPassword(dto.email);
 
     const passwordOk = await argon2.verify(

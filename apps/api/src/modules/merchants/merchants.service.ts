@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
-import { DB, type Database } from '../../database/database.module.js';
+import { DB, type Database, type DbTransaction } from '../../database/database.module.js';
+import { type Merchant, merchants } from './schema/merchants.js';
 import {
   publicUserColumns,
   type User,
@@ -12,19 +13,42 @@ import {
 export class MerchantsService {
   constructor(@Inject(DB) private readonly db: Database) {}
 
-  async create(data: {
+  async registerAccount(data: {
     email: string;
     passwordHash: string;
-  }): Promise<UserOmitPass | undefined> {
-    const [created] = await this.db
+    name: string;
+  }): Promise<{ user: UserOmitPass; merchant: Merchant } | undefined> {
+    return this.db.transaction(async (tx) => {
+      const user = await this.createUser(
+        { email: data.email, passwordHash: data.passwordHash },
+        tx,
+      );
+      if (!user) {
+        return undefined;
+      }
+      const merchant = await this.createMerchant({ userId: user.id, name: data.name }, tx);
+      return { user, merchant };
+    });
+  }
+
+  async createUser(
+    data: { email: string; passwordHash: string | null },
+    tx: Database | DbTransaction = this.db,
+  ): Promise<UserOmitPass | undefined> {
+    const [created] = await tx
       .insert(users)
-      .values({
-        email: data.email.toLowerCase(),
-        passwordHash: data.passwordHash,
-      })
+      .values({ email: data.email.toLowerCase(), passwordHash: data.passwordHash })
       .onConflictDoNothing({ target: users.email })
       .returning(publicUserColumns);
     return created;
+  }
+
+  async createMerchant(
+    data: { userId: string; name: string },
+    tx: Database | DbTransaction = this.db,
+  ): Promise<Merchant> {
+    const [merchant] = await tx.insert(merchants).values(data).returning();
+    return merchant!;
   }
 
   async findByEmail(email: string): Promise<UserOmitPass | undefined> {

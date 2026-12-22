@@ -80,9 +80,6 @@ export class SessionStore {
       return null;
     }
     const stored = JSON.parse(raw) as StoredSession;
-    // Список сессий пользователя должен жить не меньше любой его сессии, иначе
-    // destroyAllForUser (сброс пароля) не найдёт активную сессию, пережившую список.
-    // userId известен только из JSON, поэтому это второй запрос.
     await this.redis.expire(this.userKey(stored.userId), ttlSeconds);
     return { id, ...stored };
   }

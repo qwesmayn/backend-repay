@@ -13,6 +13,8 @@ import authConfig from '../../config/auth.config.js';
 import { DB, type Database } from '../../database/database.module.js';
 import { REDIS } from '../../redis/redis.module.js';
 import type { SessionStore } from '../../sessions/session-store.js';
+import { MerchantsService } from '../merchants/merchants.service.js';
+import { merchants } from '../merchants/schema/merchants.js';
 import { users } from '../merchants/schema/users.js';
 import { AuthModule } from './auth.module.js';
 import { MERCHANT_SESSIONS } from './merchant-sessions.js';
@@ -30,10 +32,12 @@ describe('Auth (integration)', () => {
   let redis: Redis;
   let cleanupRedis: () => Promise<void>;
   let sessions: SessionStore;
+  let merchantsService: MerchantsService;
 
   // Уникальный email на каждый тест: тесты не мешают друг другу и повторным запускам.
   const newEmail = () => `user-${randomUUID()}@example.com`;
   const PASSWORD = 'correct-horse-battery';
+  const NAME = 'Acme Shop';
 
   beforeAll(async () => {
     ({ db, pool } = createTestDb());
@@ -64,6 +68,7 @@ describe('Auth (integration)', () => {
     setupApp(app, { corsOrigins: [ALLOWED_ORIGIN] });
     await app.init();
     sessions = moduleRef.get(MERCHANT_SESSIONS);
+    merchantsService = moduleRef.get(MerchantsService);
   });
 
   afterAll(async () => {
@@ -86,7 +91,7 @@ describe('Auth (integration)', () => {
 
   /** Регистрирует нового пользователя и возвращает всё, что нужно браузеру. */
   async function signUp(email = newEmail()) {
-    const res = await register({ email, password: PASSWORD }).expect(201);
+    const res = await register({ email, password: PASSWORD, name: NAME }).expect(201);
     return { email, cookie: sessionCookie(res), csrfToken: res.body.csrfToken as string };
   }
 
@@ -95,7 +100,7 @@ describe('Auth (integration)', () => {
   describe('register', () => {
     it('creates user (lowercase email, argon2id hash), sets a hardened session cookie', async () => {
       const email = newEmail().replace('user', 'MiXeD');
-      const res = await register({ email, password: PASSWORD }).expect(201);
+      const res = await register({ email, password: PASSWORD, name: NAME }).expect(201);
 
       expect(res.body).toEqual({ csrfToken: expect.any(String) });
       const setCookie = ([] as string[]).concat(res.headers['set-cookie'] ?? []).join('\n');
@@ -110,24 +115,52 @@ describe('Auth (integration)', () => {
 
     it('rejects duplicate email regardless of case → 409', async () => {
       const { email } = await signUp();
-      await register({ email: email.toUpperCase(), password: PASSWORD }).expect(409);
+      await register({ email: email.toUpperCase(), password: PASSWORD, name: NAME }).expect(409);
     });
 
     it('two parallel registrations of one email → exactly one wins, the other gets 409', async () => {
       const email = newEmail();
       const results = await Promise.all([
-        register({ email, password: PASSWORD }),
-        register({ email, password: PASSWORD }),
+        register({ email, password: PASSWORD, name: NAME }),
+        register({ email, password: PASSWORD, name: NAME }),
       ]);
       expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
     });
 
+    it('creates the merchant in the same request, with the name trimmed', async () => {
+      const email = newEmail();
+      await register({ email, password: PASSWORD, name: '  Acme Shop  ' }).expect(201);
+
+      const [row] = await db
+        .select({ userId: users.id, name: merchants.name, tier: merchants.onboardingTier })
+        .from(users)
+        .innerJoin(merchants, eq(merchants.userId, users.id))
+        .where(eq(users.email, email));
+      expect(row).toMatchObject({ name: 'Acme Shop', tier: 0 });
+    });
+
+    it('if the merchant cannot be created, the user is not created either (one transaction)', async () => {
+      const email = newEmail();
+      const spy = vi
+        .spyOn(merchantsService, 'createMerchant')
+        .mockRejectedValueOnce(new Error('boom'));
+
+      await register({ email, password: PASSWORD, name: NAME }).expect(500);
+
+      expect(spy).toHaveBeenCalledOnce();
+      expect(await db.select().from(users).where(eq(users.email, email))).toEqual([]);
+      spy.mockRestore();
+    });
+
     it.each([
-      ['invalid email', { email: 'not-an-email', password: PASSWORD }],
-      ['password shorter than 12', { email: 'a@b.com', password: 'x'.repeat(11) }],
-      ['password over 128 chars', { email: 'a@b.com', password: 'x'.repeat(129) }],
-      ['missing password', { email: 'a@b.com' }],
-      ['unknown field', { email: 'a@b.com', password: PASSWORD, isAdmin: true }],
+      ['invalid email', { email: 'not-an-email', password: PASSWORD, name: NAME }],
+      ['password shorter than 12', { email: 'a@b.com', password: 'x'.repeat(11), name: NAME }],
+      ['password over 128 chars', { email: 'a@b.com', password: 'x'.repeat(129), name: NAME }],
+      ['missing password', { email: 'a@b.com', name: NAME }],
+      ['missing name', { email: 'a@b.com', password: PASSWORD }],
+      ['blank name', { email: 'a@b.com', password: PASSWORD, name: '   ' }],
+      ['name over 100 chars', { email: 'a@b.com', password: PASSWORD, name: 'x'.repeat(101) }],
+      ['unknown field', { email: 'a@b.com', password: PASSWORD, name: NAME, isAdmin: true }],
     ])('%s → 400', async (_name, body) => {
       await register(body).expect(400);
     });
@@ -151,6 +184,11 @@ describe('Auth (integration)', () => {
       const unknown = await login({ email: newEmail(), password: PASSWORD }).expect(401);
       expect(wrong.body.message).toBe(unknown.body.message);
       expect(wrong.headers['set-cookie']).toBeUndefined();
+    });
+
+    it('login does not accept registration-only fields → 400', async () => {
+      const { email } = await signUp();
+      await login({ email, password: PASSWORD, name: NAME }).expect(400);
     });
 
     it('user without a password (Telegram/Google sign-up) cannot log in by password → 401', async () => {
@@ -183,7 +221,9 @@ describe('Auth (integration)', () => {
 
     it('user deleted from the DB → 401, the session stops working', async () => {
       const { email, cookie } = await signUp();
-      await db.delete(users).where(eq(users.email, email));
+      const [user] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
+      await db.delete(merchants).where(eq(merchants.userId, user!.id)); // merchants.user_id → users.id
+      await db.delete(users).where(eq(users.id, user!.id));
       await getSession(cookie).expect(401);
     });
   });

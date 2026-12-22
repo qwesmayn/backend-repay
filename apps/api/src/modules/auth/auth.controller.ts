@@ -16,7 +16,8 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import authConfig from '../../config/auth.config.js';
 import type { SessionMeta } from '../../sessions/session-store.js';
 import { AuthService, type SignedIn } from './auth.service.js';
-import { CreateUserDto } from './dtos/create-user-dto.js';
+import { LoginDto } from './dtos/login.dto.js';
+import { RegisterDto } from './dtos/register.dto.js';
 import { SESSION_COOKIE, sessionCookieOptions } from './merchant-sessions.js';
 import { type AuthUser, SessionGuard } from './session.guard.js';
 
@@ -35,18 +36,17 @@ export class AuthController {
 
   @Post('register')
   async register(
-    @Body() dto: CreateUserDto,
+    @Body() dto: RegisterDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<CsrfResponse> {
     return this.startSession(res, await this.authService.register(dto, metaOf(req)));
   }
 
-  // Вход ничего не создаёт в смысле REST, поэтому 200, а не 201 (Nest ставит 201 для POST по умолчанию).
   @Post('login')
   @HttpCode(HttpStatus.OK)
   async login(
-    @Body() dto: CreateUserDto,
+    @Body() dto: LoginDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<CsrfResponse> {
@@ -65,10 +65,6 @@ export class AuthController {
     res.clearCookie(SESSION_COOKIE, cookie);
   }
 
-  /**
-   * Кто вошёл + CSRF-токен. Фронт вызывает при загрузке страницы: CSRF-токен живёт
-   * в памяти JS и после перезагрузки страницы теряется, а cookie остаётся.
-   */
   @Get('session')
   @UseGuards(SessionGuard)
   async session(@CurrentUser() user: AuthUser): Promise<SessionResponse> {

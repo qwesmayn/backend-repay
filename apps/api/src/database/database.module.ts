@@ -15,6 +15,9 @@ import * as schema from './schema.js';
 
 export type Database = NodePgDatabase<typeof schema>;
 
+/** Транзакция БД, открытая вызывающим кодом (`db.transaction(async (tx) => …)`). */
+export type DbTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
+
 export const DB = Symbol('DB');
 export const PG_POOL = Symbol('PG_POOL');
 

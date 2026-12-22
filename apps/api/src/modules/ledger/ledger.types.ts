@@ -1,11 +1,7 @@
-import type { Database } from '../../database/database.module.js';
 import type { Asset, Mode } from '../../database/enums.js';
 import type { ledgerRefType, ledgerTransactionType } from './schema/index.js';
 
-/** Транзакция БД, открытая вызывающим кодом (`db.transaction(async (tx) => …)`). */
-export type DbTransaction = Parameters<
-  Parameters<Database['transaction']>[0]
->[0];
+export type { DbTransaction } from '../../database/database.module.js';
 
 export type LedgerTransactionType =
   (typeof ledgerTransactionType.enumValues)[number];
