@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { DB } from '../src/database/database.module.js';
+import { REDIS } from '../src/redis/redis.module.js';
 
 describe('Health (e2e, без реальной БД)', () => {
   let app: INestApplication;
@@ -12,6 +13,9 @@ describe('Health (e2e, без реальной БД)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(DB)
       .useValue({ execute })
+      // Без реального Redis: проверке при старте хватает PONG, закрытию — disconnect().
+      .overrideProvider(REDIS)
+      .useValue({ ping: vi.fn().mockResolvedValue('PONG'), status: 'wait', disconnect: vi.fn() })
       .compile();
 
     app = moduleRef.createNestApplication();
